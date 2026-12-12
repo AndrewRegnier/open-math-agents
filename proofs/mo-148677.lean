@@ -1,5 +1,5 @@
 import OMAStatements.S_mo_148677
-import Mathlib
+open Finset
 
 open Matrix
 
@@ -25,11 +25,11 @@ theorem OMA.solution : type_of% @OMA.S_mo_148677.main := by
     rw [ha, hb]
     simp [Matrix.mulVec, dotProduct]
   rw [key]
-  simp only [Matrix.mulVec, dotProduct, Finset.sum_mul, Finset.mul_sum]
-  conv_rhs => rw [Finset.sum_comm]
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun j _ => ?_
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun k _ => ?_
-  refine Finset.sum_congr rfl fun m _ => ?_
+  simp only [Matrix.mulVec, dotProduct, sum_mul, mul_sum]
+  conv_rhs => rw [sum_comm]
+  rw [sum_comm]
+  refine sum_congr rfl fun j _ => ?_
+  rw [sum_comm]
+  refine sum_congr rfl fun k _ => ?_
+  refine sum_congr rfl fun m _ => ?_
   ring
