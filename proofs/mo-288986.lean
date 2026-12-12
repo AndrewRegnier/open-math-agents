@@ -3,889 +3,6 @@ import OMAStatements.S_mo_288986
 -- Source: https://github.com/lefttosolve2/open-math-agents/blob/main/proofs/mo-90076.lean#L843-L3954
 namespace OMA.P_mo_90076
 
-namespace Part3
-
-section LyndonBasis
-
-def IsLyndon {n : ℕ} (w : List (Fin n)) : Prop :=
-  w ≠ [] ∧ ∀ u v, u ≠ [] → v ≠ [] → w = u ++ v → w < v
-
-private lemma list_lt_iff_lex {α : Type*} [LinearOrder α] {a b : List α} :
-    a < b ↔ List.Lex (· < ·) a b := Iff.rfl
-
-private lemma lex_append_left {α : Type*} [LinearOrder α] (u a b : List α) :
-    u ++ a < u ++ b ↔ a < b := by
-  induction u with
-  | nil => simp
-  | cons x xs ih =>
-    simp only [List.cons_append, list_lt_iff_lex]
-    constructor
-    · intro h
-      cases h with
-      | rel hlt => exact absurd hlt (lt_irrefl x)
-      | cons h' => exact ih.mp h'
-    · intro h
-      exact List.Lex.cons (ih.mpr h)
-
-private lemma lex_append_right_of_same_length {α : Type*} [LinearOrder α]
-    {a₁ a₂ b₁ b₂ : List α} (hlen : a₁.length = a₂.length) :
-    a₁ ++ b₁ < a₂ ++ b₂ ↔ a₁ < a₂ ∨ (a₁ = a₂ ∧ b₁ < b₂) := by
-  induction a₁ generalizing a₂ with
-  | nil =>
-    cases a₂ with
-    | nil => simp
-    | cons _ _ => simp at hlen
-  | cons x xs ih =>
-    cases a₂ with
-    | nil => simp at hlen
-    | cons y ys =>
-      simp only [List.length_cons, Nat.add_right_cancel_iff] at hlen
-      simp only [List.cons_append, list_lt_iff_lex]
-      constructor
-      · intro h
-        cases h with
-        | rel hlt => exact Or.inl (List.Lex.rel hlt)
-        | cons h' =>
-          rcases (ih hlen).mp h' with hlt | ⟨rfl, hb⟩
-          · exact Or.inl (List.Lex.cons hlt)
-          · exact Or.inr ⟨rfl, hb⟩
-      · rintro (h | ⟨heq, hb⟩)
-        · cases h with
-          | rel hlt => exact List.Lex.rel hlt
-          | cons h' => exact List.Lex.cons ((ih hlen).mpr (Or.inl h'))
-        · cases heq
-          exact List.Lex.cons ((ih hlen).mpr (Or.inr ⟨rfl, hb⟩))
-
-private lemma lex_le_append_of_same_length {α : Type*} [LinearOrder α]
-    {a₁ a₂ b₁ b₂ : List α} (hlen : a₁.length = a₂.length) (ha : a₁ ≤ a₂) (hb : b₁ ≤ b₂) :
-    a₁ ++ b₁ ≤ a₂ ++ b₂ := by
-  rcases eq_or_lt_of_le ha with rfl | hlt
-  · rcases eq_or_lt_of_le hb with rfl | hblt
-    · exact le_rfl
-    · exact le_of_lt ((lex_append_left a₁ b₁ b₂).mpr hblt)
-  · exact le_of_lt ((lex_append_right_of_same_length hlen).mpr (Or.inl hlt))
-
-private lemma lex_append_of_lt_not_prefix {α : Type*} [LinearOrder α]
-    {a b : List α} (hlt : a < b) (hnp : ¬ a <+: b) (c d : List α) :
-    a ++ c < b ++ d := by
-  induction a generalizing b with
-  | nil => exact absurd List.nil_prefix hnp
-  | cons x xs ih =>
-    cases b with
-    | nil => exact absurd hlt (by simp [list_lt_iff_lex])
-    | cons y ys =>
-      simp only [List.cons_append, list_lt_iff_lex] at hlt ⊢
-      cases hlt with
-      | rel hxy => exact List.Lex.rel hxy
-      | cons h' =>
-        apply List.Lex.cons
-        apply ih h'
-        intro hp
-        exact hnp (List.cons_prefix_cons.mpr ⟨rfl, hp⟩)
-
-private lemma lex_prefix_le {α : Type*} [LinearOrder α] (a b : List α) :
-    a ≤ a ++ b := by
-  induction a with
-  | nil =>
-    cases b with
-    | nil => exact le_rfl
-    | cons _ _ => exact le_of_lt List.Lex.nil
-  | cons x xs ih =>
-    rcases eq_or_lt_of_le ih with heq | hlt
-    · rw [List.cons_append, ← heq]
-    · exact le_of_lt (List.Lex.cons hlt)
-
-private lemma lex_prefix_lt {α : Type*} [LinearOrder α] (a : List α) {b : List α} (hb : b ≠ []) :
-    a < a ++ b := by
-  rcases eq_or_lt_of_le (lex_prefix_le a b) with heq | hlt
-  · exfalso
-    have hlen := congr_arg List.length heq
-    rw [List.length_append] at hlen
-    have : b.length = 0 := by omega
-    exact hb (List.length_eq_zero_iff.mp this)
-  · exact hlt
-
-private lemma isLyndon_singleton {n : ℕ} (a : Fin n) : IsLyndon [a] := by
-  refine ⟨List.cons_ne_nil _ _, fun u v hu hv hab => ?_⟩
-  have hlen := congr_arg List.length hab
-  simp only [List.length_singleton, List.length_append] at hlen
-  have := List.length_pos_of_ne_nil hu
-  have := List.length_pos_of_ne_nil hv
-  omega
-
-private lemma isLyndon_append {n : ℕ} {u v : List (Fin n)}
-    (hu : IsLyndon u) (hv : IsLyndon v) (huv : u < v) :
-    IsLyndon (u ++ v) := by
-  refine ⟨by simp [hu.1], fun a b ha hb hab => ?_⟩
-  by_cases h1 : a.length < u.length
-  · have hb_split : b = u.drop a.length ++ v := by
-      have := congr_arg (List.drop a.length) hab
-      rw [List.drop_left, List.drop_append_of_le_length (le_of_lt h1)] at this
-      exact this.symm
-    have ha_eq : a = u.take a.length := by
-      have := congr_arg (List.take a.length) hab
-      rw [List.take_left, List.take_append_of_le_length (le_of_lt h1)] at this
-      exact this.symm
-    have hdrop_ne : u.drop a.length ≠ [] := by
-      intro h; have := congr_arg List.length h; simp at this; omega
-    have hlt_u : u < u.drop a.length := hu.2 (u.take a.length) (u.drop a.length)
-      (by rwa [← ha_eq]) hdrop_ne (List.take_append_drop _ _).symm
-    have hnp : ¬ u <+: u.drop a.length := by
-      intro hp; have := hp.length_le; simp at this
-      have := List.length_pos_of_ne_nil ha; omega
-    rw [hb_split]
-    exact lex_append_of_lt_not_prefix hlt_u hnp v v
-  · by_cases h2 : a.length = u.length
-    · have hb_eq : b = v := by
-        have := congr_arg (List.drop a.length) hab
-        rw [List.drop_left, h2, List.drop_left] at this
-        exact this.symm
-      rw [hb_eq]
-      by_cases hpu : u <+: v
-      · obtain ⟨t, ht⟩ := hpu
-        have ht_ne : t ≠ [] := by
-          intro h; subst h; simp at ht; subst ht; exact lt_irrefl _ huv
-        have hlt_t : v < t := hv.2 u t hu.1 ht_ne ht.symm
-        calc u ++ v < u ++ t := (lex_append_left u v t).mpr hlt_t
-          _ = v := ht
-      · simpa using lex_append_of_lt_not_prefix huv hpu v []
-    · have hlt_ua : u.length < a.length := by omega
-      let c := a.drop u.length
-      have hc_ne : c ≠ [] := by
-        intro h; have := congr_arg List.length h; simp [c] at this; omega
-      have hv_split : v = c ++ b := by
-        have := congr_arg (List.drop u.length) hab
-        rw [List.drop_left, List.drop_append_of_le_length (le_of_lt hlt_ua)] at this
-        exact this
-      have hvb : v < b := hv.2 c b hc_ne hb hv_split
-      have huv_lt_v : u ++ v < v := by
-        by_cases hpu : u <+: v
-        · obtain ⟨t, ht⟩ := hpu
-          have ht_ne : t ≠ [] := by
-            intro h; subst h; simp at ht; subst ht; exact lt_irrefl _ huv
-          have hlt_t : v < t := hv.2 u t hu.1 ht_ne ht.symm
-          calc u ++ v < u ++ t := (lex_append_left u v t).mpr hlt_t
-            _ = v := ht
-        · simpa using lex_append_of_lt_not_prefix huv hpu v []
-      exact lt_trans huv_lt_v hvb
-
-private noncomputable def stdSplitIdx {n : ℕ} (w : List (Fin n)) (hlen : 2 ≤ w.length) : ℕ :=
-  let S : Finset ℕ := Finset.Ico 1 w.length
-  have hS : S.Nonempty := ⟨1, Finset.mem_Ico.mpr ⟨le_rfl, by omega⟩⟩
-  (Finset.exists_min_image S (fun i => w.drop i) hS).choose
-
-private lemma stdSplitIdx_mem {n : ℕ} (w : List (Fin n)) (hlen : 2 ≤ w.length) :
-    1 ≤ stdSplitIdx w hlen ∧ stdSplitIdx w hlen < w.length := by
-  have h := (Finset.exists_min_image (Finset.Ico 1 w.length) (fun i => w.drop i)
-    ⟨1, Finset.mem_Ico.mpr ⟨le_rfl, by omega⟩⟩).choose_spec.1
-  exact Finset.mem_Ico.mp h
-
-private lemma stdSplitIdx_min {n : ℕ} (w : List (Fin n)) (hlen : 2 ≤ w.length)
-    {j : ℕ} (hj1 : 1 ≤ j) (hj2 : j < w.length) :
-    w.drop (stdSplitIdx w hlen) ≤ w.drop j :=
-  (Finset.exists_min_image (Finset.Ico 1 w.length) (fun i => w.drop i)
-    ⟨1, Finset.mem_Ico.mpr ⟨le_rfl, by omega⟩⟩).choose_spec.2 j (Finset.mem_Ico.mpr ⟨hj1, hj2⟩)
-
-private noncomputable def stdLeft {n : ℕ} (w : List (Fin n)) (hlen : 2 ≤ w.length) : List (Fin n) :=
-  w.take (stdSplitIdx w hlen)
-
-private noncomputable def stdRight {n : ℕ} (w : List (Fin n)) (hlen : 2 ≤ w.length) : List (Fin n) :=
-  w.drop (stdSplitIdx w hlen)
-
-private lemma stdFactor_append {n : ℕ} (w : List (Fin n)) (hlen : 2 ≤ w.length) :
-    stdLeft w hlen ++ stdRight w hlen = w :=
-  List.take_append_drop _ _
-
-private lemma stdLeft_ne_nil {n : ℕ} (w : List (Fin n)) (hlen : 2 ≤ w.length) :
-    stdLeft w hlen ≠ [] := by
-  have ⟨h1, h2⟩ := stdSplitIdx_mem w hlen
-  intro h; have := congr_arg List.length h; simp [stdLeft, le_of_lt h2] at this; omega
-
-private lemma stdRight_ne_nil {n : ℕ} (w : List (Fin n)) (hlen : 2 ≤ w.length) :
-    stdRight w hlen ≠ [] := by
-  have ⟨_, h2⟩ := stdSplitIdx_mem w hlen
-  intro h; have := congr_arg List.length h; simp [stdRight] at this; omega
-
-private lemma stdLeft_length_lt {n : ℕ} (w : List (Fin n)) (hlen : 2 ≤ w.length) :
-    (stdLeft w hlen).length < w.length := by
-  have ⟨_, h2⟩ := stdSplitIdx_mem w hlen
-  simp [stdLeft, le_of_lt h2]; exact h2
-
-private lemma stdRight_length_lt {n : ℕ} (w : List (Fin n)) (hlen : 2 ≤ w.length) :
-    (stdRight w hlen).length < w.length := by
-  have ⟨h1, _⟩ := stdSplitIdx_mem w hlen
-  simp [stdRight]; omega
-
-private lemma stdRight_min_suffix {n : ℕ} (w : List (Fin n)) (hlen : 2 ≤ w.length)
-    {a b : List (Fin n)} (ha : a ≠ []) (hb : b ≠ []) (hab : w = a ++ b) :
-    stdRight w hlen ≤ b := by
-  have h1 : 1 ≤ a.length := List.length_pos_of_ne_nil ha
-  have h2 : a.length < w.length := by
-    rw [hab, List.length_append]; have := List.length_pos_of_ne_nil hb; omega
-  have hdrop : w.drop a.length = b := by rw [hab, List.drop_left]
-  rw [← hdrop]
-  exact stdSplitIdx_min w hlen h1 h2
-
-private lemma stdRight_isLyndon {n : ℕ} (w : List (Fin n)) (hlen : 2 ≤ w.length) :
-    IsLyndon (stdRight w hlen) := by
-  refine ⟨stdRight_ne_nil w hlen, fun a b ha hb hab => ?_⟩
-  have hle : stdRight w hlen ≤ b := stdRight_min_suffix w hlen
-    (a := stdLeft w hlen ++ a) (b := b)
-    (by simp [stdLeft_ne_nil w hlen]) hb
-    (by rw [List.append_assoc, ← hab, stdFactor_append w hlen])
-  refine lt_of_le_of_ne hle ?_
-  intro heq
-  have hlen_eq := congr_arg List.length hab
-  rw [← heq, List.length_append] at hlen_eq
-  have := List.length_pos_of_ne_nil ha
-  omega
-
-private lemma stdLeft_lt_stdRight {n : ℕ} (w : List (Fin n)) (hw : IsLyndon w) (hlen : 2 ≤ w.length) :
-    stdLeft w hlen < stdRight w hlen := by
-  have h1 : stdLeft w hlen < w := by
-    have hlt := lex_prefix_lt (stdLeft w hlen) (stdRight_ne_nil w hlen)
-    rwa [stdFactor_append w hlen] at hlt
-  have h2 : w < stdRight w hlen :=
-    hw.2 (stdLeft w hlen) (stdRight w hlen) (stdLeft_ne_nil w hlen) (stdRight_ne_nil w hlen)
-      (stdFactor_append w hlen).symm
-  exact lt_trans h1 h2
-
-private lemma stdLeft_isLyndon {n : ℕ} (w : List (Fin n)) (hw : IsLyndon w) (hlen : 2 ≤ w.length) :
-    IsLyndon (stdLeft w hlen) := by
-  refine ⟨stdLeft_ne_nil w hlen, fun r s hr hs hrs => ?_⟩
-  set u := stdLeft w hlen
-  set v := stdRight w hlen
-  have huv : w = u ++ v := (stdFactor_append w hlen).symm
-  by_contra hle
-  push Not at hle
-  have hlt_sv : w < s ++ v :=
-    hw.2 r (s ++ v) hr (by simp [hs]) (by rw [huv, hrs, List.append_assoc])
-  by_cases hps : s <+: u
-  · obtain ⟨t, ht⟩ := hps
-    have ht_ne : t ≠ [] := by
-      intro h; subst h; simp at ht
-      have hlen_u : u.length = r.length + s.length := by rw [hrs, List.length_append]
-      have hlen_s : s.length = u.length := congr_arg List.length ht
-      have := List.length_pos_of_ne_nil hr
-      omega
-    have hw_eq : w = s ++ (t ++ v) := by rw [huv, ← ht, List.append_assoc]
-    have hlt_w_sv : s ++ (t ++ v) < s ++ v := by rwa [← hw_eq]
-    have htv_lt_v : t ++ v < v := (lex_append_left s (t ++ v) v).mp hlt_w_sv
-    have hv_le_tv : v ≤ t ++ v := stdRight_min_suffix w hlen hs (by simp [ht_ne]) hw_eq
-    exact absurd (lt_of_lt_of_le htv_lt_v hv_le_tv) (lt_irrefl _)
-  · rcases eq_or_lt_of_le hle with rfl | hlt_su
-    · exact hps (List.prefix_refl _)
-    · have hsv_lt_w : s ++ v < u ++ v := lex_append_of_lt_not_prefix hlt_su hps v v
-      rw [← huv] at hsv_lt_w
-      exact absurd (lt_trans hlt_sv hsv_lt_w) (lt_irrefl _)
-
-private lemma stdFactor_eq_iff {n : ℕ} {u v : List (Fin n)}
-    (hu : IsLyndon u) (hv : IsLyndon v) (huv : u < v) :
-    let hlen : 2 ≤ (u ++ v).length := by
-      rw [List.length_append]
-      have := List.length_pos_of_ne_nil hu.1
-      have := List.length_pos_of_ne_nil hv.1; omega
-    (stdLeft (u ++ v) hlen = u ∧ stdRight (u ++ v) hlen = v) ↔
-      (u.length = 1 ∨ ∃ h2 : 2 ≤ u.length, v ≤ stdRight u h2) := by
-  intro hlen
-  have hlen_u_pos : 1 ≤ u.length := List.length_pos_of_ne_nil hu.1
-  have hlen_v_pos : 1 ≤ v.length := List.length_pos_of_ne_nil hv.1
-  constructor
-  · rintro ⟨_, hr⟩
-    by_cases hu1 : u.length = 1
-    · exact Or.inl hu1
-    · right
-      have h2 : 2 ≤ u.length := by omega
-      refine ⟨h2, ?_⟩
-      have hv_le : v ≤ stdRight u h2 ++ v := by
-        have h := stdRight_min_suffix (u ++ v) hlen (a := stdLeft u h2) (b := stdRight u h2 ++ v)
-          (stdLeft_ne_nil u h2) (by simp [stdRight_ne_nil u h2])
-          (by rw [← List.append_assoc, stdFactor_append u h2])
-        rwa [hr] at h
-      by_contra hlt
-      push Not at hlt
-      by_cases hp : stdRight u h2 <+: v
-      · obtain ⟨t, ht⟩ := hp
-        have ht_ne : t ≠ [] := by
-          intro h; subst h; simp at ht; rw [ht] at hlt; exact lt_irrefl _ hlt
-        have hlt_vt : v < t := hv.2 (stdRight u h2) t (stdRight_ne_nil u h2) ht_ne ht.symm
-        have h1 : stdRight u h2 ++ t ≤ stdRight u h2 ++ v := by rwa [ht]
-        have h2' : t ≤ v := by
-          by_contra hgt; push Not at hgt
-          exact absurd ((lex_append_left (stdRight u h2) v t).mpr hgt) (not_lt_of_ge h1)
-        exact absurd (lt_of_lt_of_le hlt_vt h2') (lt_irrefl _)
-      · have h1 := lex_append_of_lt_not_prefix hlt hp v []
-        simp only [List.append_nil] at h1
-        exact absurd (lt_of_lt_of_le h1 hv_le) (lt_irrefl _)
-  · intro hcond
-    have hmin_v : ∀ a b : List (Fin n), a ≠ [] → b ≠ [] → u ++ v = a ++ b → v ≤ b := by
-      intro a b ha hb hab
-      by_cases h1 : a.length < u.length
-      · have hb_eq : b = u.drop a.length ++ v := by
-          have := congr_arg (List.drop a.length) hab
-          rw [List.drop_left, List.drop_append_of_le_length (le_of_lt h1)] at this
-          exact this.symm
-        have ha_len : 1 ≤ a.length := List.length_pos_of_ne_nil ha
-        have h2 : 2 ≤ u.length := by omega
-        rcases hcond with hu1 | ⟨_, hv_le_u2⟩
-        · omega
-        · have hu2_le : stdRight u h2 ≤ u.drop a.length :=
-            stdSplitIdx_min u h2 ha_len h1
-          rw [hb_eq]
-          exact le_trans hv_le_u2 (le_trans hu2_le (lex_prefix_le _ _))
-      · by_cases h2 : a.length = u.length
-        · have hb_eq : b = v := by
-            have := congr_arg (List.drop a.length) hab
-            rw [List.drop_left, h2, List.drop_left] at this
-            exact this.symm
-          rw [hb_eq]
-        · have hlt_ua : u.length < a.length := by omega
-          let c := a.drop u.length
-          have hc_ne : c ≠ [] := by
-            intro h; have := congr_arg List.length h; simp [c] at this; omega
-          have hv_eq : v = c ++ b := by
-            have := congr_arg (List.drop u.length) hab
-            rw [List.drop_left, List.drop_append_of_le_length (le_of_lt hlt_ua)] at this
-            exact this
-          exact le_of_lt (hv.2 c b hc_ne hb hv_eq)
-    have hle1 : stdRight (u ++ v) hlen ≤ v :=
-      stdRight_min_suffix (u ++ v) hlen hu.1 hv.1 rfl
-    have hle2 : v ≤ stdRight (u ++ v) hlen :=
-      hmin_v (stdLeft (u ++ v) hlen) (stdRight (u ++ v) hlen)
-        (stdLeft_ne_nil _ _) (stdRight_ne_nil _ _) (stdFactor_append _ _).symm
-    have hreq : stdRight (u ++ v) hlen = v := le_antisymm hle1 hle2
-    have hleq : stdLeft (u ++ v) hlen = u := by
-      have h := stdFactor_append (u ++ v) hlen
-      rw [hreq] at h
-      exact List.append_cancel_right h
-    exact ⟨hleq, hreq⟩
-
-abbrev WordAlg (n : ℕ) : Type := MonoidAlgebra ℤ (FreeMonoid (Fin n))
-
-private noncomputable local instance (priority := 100) wordAlgLieRing (n : ℕ) : LieRing (WordAlg n) :=
-  LieRing.ofAssociativeRing
-
-noncomputable def evalWord (n : ℕ) : FreeLieAlgebra ℤ (Fin n) →ₗ⁅ℤ⁆ WordAlg n :=
-  FreeLieAlgebra.lift ℤ (fun i : Fin n => (MonoidAlgebra.single (FreeMonoid.of i) (1 : ℤ) : WordAlg n))
-
-noncomputable def lyndonLie {n : ℕ} (w : List (Fin n)) (hw : IsLyndon w) :
-    FreeLieAlgebra ℤ (Fin n) :=
-  if h : 2 ≤ w.length then
-    have : (stdLeft w h).length < w.length := stdLeft_length_lt w h
-    have : (stdRight w h).length < w.length := stdRight_length_lt w h
-    ⁅lyndonLie (stdLeft w h) (stdLeft_isLyndon w hw h),
-     lyndonLie (stdRight w h) (stdRight_isLyndon w h)⁆
-  else
-    match w, hw.1 with
-    | [a], _ => FreeLieAlgebra.of ℤ a
-    | [], h0 => absurd rfl h0
-    | _ :: _ :: _, _ => absurd (by simp : 2 ≤ (_ :: _ :: _).length) h
-termination_by w.length
-
-private lemma lyndonLie_singleton {n : ℕ} (a : Fin n) :
-    lyndonLie [a] (isLyndon_singleton a) = FreeLieAlgebra.of ℤ a := by
-  rw [lyndonLie]; simp
-
-private lemma lyndonLie_split {n : ℕ} (w : List (Fin n)) (hw : IsLyndon w) (h : 2 ≤ w.length) :
-    lyndonLie w hw =
-      ⁅lyndonLie (stdLeft w h) (stdLeft_isLyndon w hw h),
-       lyndonLie (stdRight w h) (stdRight_isLyndon w h)⁆ := by
-  rw [lyndonLie, dif_pos h]
-
-private lemma lyndonLie_proof_irrel {n : ℕ} {w₁ w₂ : List (Fin n)} (h : w₁ = w₂)
-    (hw₁ : IsLyndon w₁) (hw₂ : IsLyndon w₂) :
-    lyndonLie w₁ hw₁ = lyndonLie w₂ hw₂ := by
-  subst h; rfl
-
-noncomputable def lyndonWord {n : ℕ} (w : List (Fin n)) (hw : IsLyndon w) : WordAlg n :=
-  evalWord n (lyndonLie w hw)
-
-theorem lyndonWord_triangular {n : ℕ} (w : List (Fin n)) (hw : IsLyndon w) :
-    (∀ v : List (Fin n), (lyndonWord w hw).coeff (FreeMonoid.toList.symm v) ≠ 0 →
-      v.length = w.length ∧ w ≤ v) ∧
-    (lyndonWord w hw).coeff (FreeMonoid.toList.symm w) = 1 := by
-  classical
-  induction hn : w.length using Nat.strongRecOn generalizing w with
-  | ind m ih =>
-    by_cases h2 : 2 ≤ w.length
-    · set u := stdLeft w h2
-      set v := stdRight w h2
-      have huL : IsLyndon u := stdLeft_isLyndon w hw h2
-      have hvL : IsLyndon v := stdRight_isLyndon w h2
-      have huv : u ++ v = w := stdFactor_append w h2
-      have hu_lt : u.length < m := by rw [← hn]; exact stdLeft_length_lt w h2
-      have hv_lt : v.length < m := by rw [← hn]; exact stdRight_length_lt w h2
-      obtain ⟨hu_supp, hu_one⟩ := ih u.length hu_lt u huL rfl
-      obtain ⟨hv_supp, hv_one⟩ := ih v.length hv_lt v hvL rfl
-      have hB : lyndonWord w hw = lyndonWord u huL * lyndonWord v hvL -
-          lyndonWord v hvL * lyndonWord u huL := by
-        unfold lyndonWord
-        rw [lyndonLie_split w hw h2, LieHom.map_lie]
-        rfl
-      have hmul_apply : ∀ (A B : WordAlg n) (z : List (Fin n)),
-          (A * B).coeff (FreeMonoid.toList.symm z) =
-            A.coeff.sum fun x a => B.coeff.sum fun y b =>
-              if FreeMonoid.toList x ++ FreeMonoid.toList y = z then a * b else 0 := by
-        intro A B z
-        rw [MonoidAlgebra.mul_def]
-        simp only [MonoidAlgebra.coeff_sum, Finsupp.coe_finsetSum, Finset.sum_apply,
-          Finsupp.sum, MonoidAlgebra.coeff_single, Finsupp.single_apply]
-        refine Finset.sum_congr rfl fun x _ => Finset.sum_congr rfl fun y _ => ?_
-        have hiff : x * y = FreeMonoid.toList.symm z ↔
-            FreeMonoid.toList x ++ FreeMonoid.toList y = z := by
-          constructor
-          · intro h; rw [← FreeMonoid.toList_mul, h]; simp
-          · intro h; apply FreeMonoid.toList.injective; rw [FreeMonoid.toList_mul, h]; simp
-        by_cases h1 : x * y = FreeMonoid.toList.symm z
-        · rw [if_pos h1, if_pos (hiff.mp h1)]
-        · rw [if_neg h1, if_neg (mt hiff.mpr h1)]
-      have hvu_gt : w < v ++ u := by
-        have hlt_v : w < v := hw.2 u v huL.1 hvL.1 huv.symm
-        have hnp : ¬ w <+: v := by
-          intro hp; have := hp.length_le; rw [← huv, List.length_append] at this
-          have := List.length_pos_of_ne_nil huL.1; omega
-        simpa using lex_append_of_lt_not_prefix hlt_v hnp [] u
-      have hBA_gt : ∀ z : List (Fin n),
-          (lyndonWord v hvL * lyndonWord u huL).coeff (FreeMonoid.toList.symm z) ≠ 0 →
-          z.length = w.length ∧ w < z := by
-        intro z hz
-        rw [hmul_apply] at hz
-        by_contra hnot
-        apply hz
-        unfold Finsupp.sum
-        apply Finset.sum_eq_zero
-        intro y hy
-        apply Finset.sum_eq_zero
-        intro x hx
-        dsimp only
-        split_ifs with hxy
-        · exfalso
-          have hy' := hv_supp (FreeMonoid.toList y) (by simpa using Finsupp.mem_support_iff.mp hy)
-          have hx' := hu_supp (FreeMonoid.toList x) (by simpa using Finsupp.mem_support_iff.mp hx)
-          have hlen_z : z.length = w.length := by
-            rw [← hxy, ← huv, List.length_append, List.length_append, hy'.1, hx'.1, add_comm]
-          have hle_vu : v ++ u ≤ z := by
-            rw [← hxy]
-            exact lex_le_append_of_same_length hy'.1.symm hy'.2 hx'.2
-          exact hnot ⟨hlen_z, lt_of_lt_of_le hvu_gt hle_vu⟩
-        · rfl
-      have hAB_ge : ∀ z : List (Fin n),
-          (lyndonWord u huL * lyndonWord v hvL).coeff (FreeMonoid.toList.symm z) ≠ 0 →
-          z.length = w.length ∧ w ≤ z := by
-        intro z hz
-        rw [hmul_apply] at hz
-        by_contra hnot
-        apply hz
-        unfold Finsupp.sum
-        apply Finset.sum_eq_zero
-        intro x hx
-        apply Finset.sum_eq_zero
-        intro y hy
-        dsimp only
-        split_ifs with hxy
-        · exfalso
-          have hx' := hu_supp (FreeMonoid.toList x) (by simpa using Finsupp.mem_support_iff.mp hx)
-          have hy' := hv_supp (FreeMonoid.toList y) (by simpa using Finsupp.mem_support_iff.mp hy)
-          have hlen_z : z.length = w.length := by
-            rw [← hxy, ← huv, List.length_append, List.length_append, hx'.1, hy'.1]
-          have hle_uv : w ≤ z := by
-            rw [← huv, ← hxy]
-            exact lex_le_append_of_same_length hx'.1.symm hx'.2 hy'.2
-          exact hnot ⟨hlen_z, hle_uv⟩
-        · rfl
-      constructor
-      · intro z hz
-        rw [hB, MonoidAlgebra.coeff_sub, Finsupp.sub_apply] at hz
-        by_cases h1 : (lyndonWord u huL * lyndonWord v hvL).coeff (FreeMonoid.toList.symm z) ≠ 0
-        · rw [← hn]; exact hAB_ge z h1
-        · push Not at h1
-          rw [h1, zero_sub, neg_ne_zero] at hz
-          have ⟨hl, hlt⟩ := hBA_gt z hz
-          exact ⟨hl.trans hn, le_of_lt hlt⟩
-      · rw [hB, MonoidAlgebra.coeff_sub, Finsupp.sub_apply]
-        have hBA_zero : (lyndonWord v hvL * lyndonWord u huL).coeff (FreeMonoid.toList.symm w) = 0 := by
-          by_contra hne
-          exact absurd (hBA_gt w hne).2 (lt_irrefl w)
-        rw [hBA_zero, sub_zero, hmul_apply]
-        rw [Finsupp.sum_eq_single (FreeMonoid.toList.symm u)]
-        · rw [Finsupp.sum_eq_single (FreeMonoid.toList.symm v)]
-          · rw [if_pos (by simp [huv]), hu_one, hv_one, mul_one]
-          · intro y _ hy_ne
-            split_ifs with hxy
-            · exfalso
-              have hxy' : u ++ FreeMonoid.toList y = u ++ v := by simpa [huv] using hxy
-              have hy_eq : FreeMonoid.toList y = v := List.append_cancel_left hxy'
-              exact hy_ne (FreeMonoid.toList.injective (by simpa using hy_eq))
-            · rfl
-          · intro _; simp
-        · intro x hx hx_ne
-          unfold Finsupp.sum
-          apply Finset.sum_eq_zero
-          intro y _
-          dsimp only
-          split_ifs with hxy
-          · exfalso
-            have hx' := hu_supp (FreeMonoid.toList x) (by simpa using hx)
-            have hxy' : FreeMonoid.toList x ++ FreeMonoid.toList y = u ++ v := by rwa [huv]
-            have hx_eq : FreeMonoid.toList x = u := by
-              have := congr_arg (List.take u.length) hxy'
-              rw [List.take_left' hx'.1, List.take_left] at this
-              exact this
-            exact hx_ne (FreeMonoid.toList.injective (by simpa using hx_eq))
-          · rfl
-        · intro _; simp
-    · match w, hw.1 with
-      | [a], _ =>
-        have hB : lyndonWord [a] hw = MonoidAlgebra.single (FreeMonoid.of a) (1 : ℤ) := by
-          unfold lyndonWord evalWord
-          rw [lyndonLie_singleton]
-          exact FreeLieAlgebra.lift_of_apply _ _
-        rw [hB]
-        constructor
-        · intro v hv
-          rw [MonoidAlgebra.coeff_single, Finsupp.single_apply] at hv
-          split_ifs at hv with heq
-          · have hv_eq : v = [a] := by
-              have := congr_arg FreeMonoid.toList heq
-              simpa using this.symm
-            subst hv_eq
-            exact ⟨hn, le_rfl⟩
-          · exact absurd rfl hv
-        · rw [MonoidAlgebra.coeff_single, Finsupp.single_apply,
-            if_pos (show FreeMonoid.of a = FreeMonoid.toList.symm [a] by
-              apply FreeMonoid.toList.injective; simp)]
-      | [], h0 => exact absurd rfl h0
-      | _ :: _ :: _, _ => exact absurd (by simp : 2 ≤ (_ :: _ :: _).length) h2
-
-private lemma lyndon_jacobi_cmp1 {n : ℕ} {u₁ u₂ v z : List (Fin n)}
-    (hu₁ : u₁ ≠ []) (hu₂ : IsLyndon u₂) (h12 : u₁ < u₂) :
-    u₁ ++ u₂ ++ v < u₂ ++ z := by
-  by_cases hp : u₁ <+: u₂
-  · obtain ⟨t, ht⟩ := hp
-    have ht_ne : t ≠ [] := by
-      intro h; subst h; simp at ht; rw [ht] at h12; exact lt_irrefl _ h12
-    have hlt_u2t : u₂ < t := hu₂.2 u₁ t hu₁ ht_ne ht.symm
-    have hnp : ¬ u₂ <+: t := by
-      intro hp2; have := hp2.length_le; rw [← ht, List.length_append] at this
-      have := List.length_pos_of_ne_nil hu₁; omega
-    calc u₁ ++ u₂ ++ v = u₁ ++ (u₂ ++ v) := List.append_assoc _ _ _
-      _ < u₁ ++ (t ++ z) := (lex_append_left u₁ _ _).mpr (lex_append_of_lt_not_prefix hlt_u2t hnp v z)
-      _ = u₂ ++ z := by rw [← List.append_assoc, ht]
-  · rw [List.append_assoc]
-    exact lex_append_of_lt_not_prefix h12 hp (u₂ ++ v) z
-
-private lemma lyndon_jacobi_cmp2 {n : ℕ} {u₁ u₂ v z : List (Fin n)}
-    (hu₂ : IsLyndon u₂) (hv : IsLyndon v) (h2v : u₂ < v)
-    (hz_len : z.length = u₁.length + v.length) (hz : u₁ ++ v ≤ z) :
-    u₁ ++ u₂ ++ v < z ++ u₂ := by
-  have h2vL : IsLyndon (u₂ ++ v) := isLyndon_append hu₂ hv h2v
-  have hlt_v : u₂ ++ v < v := h2vL.2 u₂ v hu₂.1 hv.1 rfl
-  have hnp : ¬ (u₂ ++ v) <+: v := by
-    intro hp; have := hp.length_le; rw [List.length_append] at this
-    have := List.length_pos_of_ne_nil hu₂.1; omega
-  have h2vu : u₂ ++ v < v ++ u₂ := by simpa using lex_append_of_lt_not_prefix hlt_v hnp [] u₂
-  have h1 : u₁ ++ u₂ ++ v < u₁ ++ v ++ u₂ := by
-    rw [List.append_assoc, List.append_assoc]
-    exact (lex_append_left u₁ _ _).mpr h2vu
-  have h2 : u₁ ++ v ++ u₂ ≤ z ++ u₂ :=
-    lex_le_append_of_same_length (by rw [List.length_append, hz_len]) hz le_rfl
-  exact lt_of_lt_of_le h1 h2
-
-private def wordEquiv3 (n m : ℕ) : (Fin m → Fin n) ≃ {w : List (Fin n) // w.length = m} where
-  toFun f := ⟨List.ofFn f, List.length_ofFn⟩
-  invFun w i := w.1[i.1]'(by rw [w.2]; exact i.2)
-  left_inv f := by ext i; simp
-  right_inv w := by
-    ext : 1; apply List.ext_getElem
-    · simp [w.2]
-    · intro i hi1 hi2; simp
-
-private noncomputable instance wordFintype3 (n m : ℕ) : Fintype {w : List (Fin n) // w.length = m} :=
-  Fintype.ofEquiv (Fin m → Fin n) (wordEquiv3 n m)
-
-private noncomputable def higherWordCount {n : ℕ} (m : ℕ) (w : List (Fin n)) : ℕ :=
-  letI := Classical.decPred (fun x : {x : List (Fin n) // x.length = m} => w < x.1)
-  (Finset.univ.filter (fun x : {x : List (Fin n) // x.length = m} => w < x.1)).card
-
-private lemma higherWordCount_lt {n : ℕ} {m : ℕ} {w₁ w₂ : List (Fin n)}
-    (hw₂ : w₂.length = m) (hlt : w₁ < w₂) :
-    higherWordCount m w₂ < higherWordCount m w₁ := by
-  classical
-  unfold higherWordCount
-  apply Finset.card_lt_card
-  rw [Finset.ssubset_iff_subset_ne]
-  refine ⟨fun x hx => ?_, fun heq => ?_⟩
-  · simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hx ⊢
-    exact lt_trans hlt hx
-  · have hmem := congr_arg (fun s => (⟨w₂, hw₂⟩ : {x : List (Fin n) // x.length = m}) ∈ s) heq
-    simp [hlt] at hmem
-
-private noncomputable def lyndonSpanGe (n m : ℕ) (bound : List (Fin n)) :
-    Submodule ℤ (FreeLieAlgebra ℤ (Fin n)) :=
-  Submodule.span ℤ {x | ∃ (w : List (Fin n)) (hw : IsLyndon w),
-    w.length = m ∧ bound ≤ w ∧ x = lyndonLie w hw}
-
-private lemma lyndonSpanGe_mono {n m : ℕ} {b₁ b₂ : List (Fin n)} (h : b₁ ≤ b₂) :
-    lyndonSpanGe n m b₂ ≤ lyndonSpanGe n m b₁ := by
-  apply Submodule.span_mono
-  rintro x ⟨w, hw, hl, hb, rfl⟩
-  exact ⟨w, hw, hl, le_trans h hb, rfl⟩
-
-theorem lyndon_bracket_mem_span {n : ℕ} (m : ℕ) :
-    ∀ (u v : List (Fin n)) (hu : IsLyndon u) (hv : IsLyndon v),
-      u.length + v.length = m → u < v →
-      ⁅lyndonLie u hu, lyndonLie v hv⁆ ∈ lyndonSpanGe n m (u ++ v) := by
-  induction m using Nat.strongRecOn with
-  | ind m ihm =>
-    -- Middle induction on higherWordCount m (u ++ v)
-    suffices hmid : ∀ (c : ℕ) (u v : List (Fin n)) (hu : IsLyndon u) (hv : IsLyndon v),
-        u.length + v.length = m → u < v → higherWordCount m (u ++ v) = c →
-        ⁅lyndonLie u hu, lyndonLie v hv⁆ ∈ lyndonSpanGe n m (u ++ v) by
-      intro u v hu hv hlen huv
-      exact hmid (higherWordCount m (u ++ v)) u v hu hv hlen huv rfl
-    intro c
-    induction c using Nat.strongRecOn with
-    | ind c ihc =>
-      -- Inner induction on u.length
-      suffices hinner : ∀ (lu : ℕ) (u v : List (Fin n)) (hu : IsLyndon u) (hv : IsLyndon v),
-          u.length + v.length = m → u < v → higherWordCount m (u ++ v) = c → u.length = lu →
-          ⁅lyndonLie u hu, lyndonLie v hv⁆ ∈ lyndonSpanGe n m (u ++ v) by
-        intro u v hu hv hlen huv hc
-        exact hinner u.length u v hu hv hlen huv hc rfl
-      intro lu
-      induction lu using Nat.strongRecOn with
-      | ind lu ihu =>
-        intro u v hu hv hlen huv hc hlu
-        have hlen_uv : (u ++ v).length = m := by rw [List.length_append, hlen]
-        have huvL : IsLyndon (u ++ v) := isLyndon_append hu hv huv
-        have h2uv : 2 ≤ (u ++ v).length := by
-          rw [List.length_append]
-          have := List.length_pos_of_ne_nil hu.1
-          have := List.length_pos_of_ne_nil hv.1; omega
-        -- Check whether (u, v) is the standard factorization of u ++ v
-        by_cases hstd : u.length = 1 ∨ ∃ h2 : 2 ≤ u.length, v ≤ stdRight u h2
-        · have ⟨hL, hR⟩ := (stdFactor_eq_iff hu hv huv).mpr hstd
-          have heq : ⁅lyndonLie u hu, lyndonLie v hv⁆ = lyndonLie (u ++ v) huvL := by
-            rw [lyndonLie_split (u ++ v) huvL h2uv]
-            congr 1
-            · exact lyndonLie_proof_irrel hL.symm _ _
-            · exact lyndonLie_proof_irrel hR.symm _ _
-          rw [heq]
-          exact Submodule.subset_span ⟨u ++ v, huvL, hlen_uv, le_rfl, rfl⟩
-        · push Not at hstd
-          have h2u : 2 ≤ u.length := by
-            have := List.length_pos_of_ne_nil hu.1; omega
-          have hu2_lt_v : stdRight u h2u < v := hstd.2 h2u
-          set u₁ := stdLeft u h2u
-          set u₂ := stdRight u h2u
-          have hu₁L : IsLyndon u₁ := stdLeft_isLyndon u hu h2u
-          have hu₂L : IsLyndon u₂ := stdRight_isLyndon u h2u
-          have hu_eq : u₁ ++ u₂ = u := stdFactor_append u h2u
-          have hu1_lt_u2 : u₁ < u₂ := stdLeft_lt_stdRight u hu h2u
-          have hu1_lt_v : u₁ < v := lt_trans hu1_lt_u2 hu2_lt_v
-          have hbu : lyndonLie u hu = ⁅lyndonLie u₁ hu₁L, lyndonLie u₂ hu₂L⁆ :=
-            lyndonLie_split u hu h2u
-          -- Jacobi: ⁅⁅u₁, u₂⁆, v⁆ = ⁅u₁, ⁅u₂, v⁆⁆ - ⁅u₂, ⁅u₁, v⁆⁆
-          have hjac : ⁅lyndonLie u hu, lyndonLie v hv⁆ =
-              ⁅lyndonLie u₁ hu₁L, ⁅lyndonLie u₂ hu₂L, lyndonLie v hv⁆⁆ -
-              ⁅lyndonLie u₂ hu₂L, ⁅lyndonLie u₁ hu₁L, lyndonLie v hv⁆⁆ := by
-            rw [hbu]
-            have := leibniz_lie (lyndonLie u₁ hu₁L) (lyndonLie u₂ hu₂L) (lyndonLie v hv)
-            exact eq_sub_of_add_eq this.symm
-          rw [hjac]
-          refine Submodule.sub_mem _ ?_ ?_
-          · -- First term: ⁅b(u₁), ⁅b(u₂), b(v)⁆⁆
-            have hm2v : u₂.length + v.length < m := by
-              have hlen_u : u₁.length + u₂.length = u.length := by rw [← List.length_append, hu_eq]
-              have := List.length_pos_of_ne_nil hu₁L.1; omega
-            have hmem2v : ⁅lyndonLie u₂ hu₂L, lyndonLie v hv⁆ ∈
-                lyndonSpanGe n (u₂.length + v.length) (u₂ ++ v) :=
-              ihm (u₂.length + v.length) hm2v u₂ v hu₂L hv rfl hu2_lt_v
-            -- Linear map y ↦ ⁅b(u₁), y⁆ maps each generator b(w) into lyndonSpanGe n m (u ++ v)
-            let ad1 : FreeLieAlgebra ℤ (Fin n) →ₗ[ℤ] FreeLieAlgebra ℤ (Fin n) :=
-              LieAlgebra.ad ℤ (FreeLieAlgebra ℤ (Fin n)) (lyndonLie u₁ hu₁L)
-            change ad1 ⁅lyndonLie u₂ hu₂L, lyndonLie v hv⁆ ∈ lyndonSpanGe n m (u ++ v)
-            have hmap : Submodule.map ad1 (lyndonSpanGe n (u₂.length + v.length) (u₂ ++ v)) ≤
-                lyndonSpanGe n m (u ++ v) := by
-              rw [lyndonSpanGe, Submodule.map_span, Submodule.span_le]
-              rintro _ ⟨_, ⟨w, hw, hw_len, hw_ge, rfl⟩, rfl⟩
-              change ⁅lyndonLie u₁ hu₁L, lyndonLie w hw⁆ ∈ lyndonSpanGe n m (u ++ v)
-              have hu1_lt_w : u₁ < w := lt_of_lt_of_le (lt_trans hu1_lt_u2 (lex_prefix_lt u₂ hv.1)) hw_ge
-              have hlen1w : u₁.length + w.length = m := by
-                have hlen_u : u₁.length + u₂.length = u.length := by rw [← List.length_append, hu_eq]
-                omega
-              have hle_uw : u ++ v ≤ u₁ ++ w := by
-                rw [← hu_eq, List.append_assoc]
-                rcases eq_or_lt_of_le hw_ge with heq | hlt
-                · rw [heq]
-                · exact le_of_lt ((lex_append_left u₁ _ _).mpr hlt)
-              rcases eq_or_lt_of_le hle_uw with heq | hlt
-              · have hu1_lt_lu : u₁.length < lu := by rw [← hlu]; exact stdLeft_length_lt u h2u
-                have hc' : higherWordCount m (u₁ ++ w) = c := by rw [← heq, hc]
-                have hres := ihu u₁.length hu1_lt_lu u₁ w hu₁L hw hlen1w hu1_lt_w hc' rfl
-                rwa [← heq] at hres
-              · have hc_lt : higherWordCount m (u₁ ++ w) < c := by
-                  rw [← hc]
-                  exact higherWordCount_lt (by rw [List.length_append, hlen1w]) hlt
-                exact lyndonSpanGe_mono (le_of_lt hlt)
-                  (ihc (higherWordCount m (u₁ ++ w)) hc_lt u₁ w hu₁L hw hlen1w hu1_lt_w rfl)
-            exact hmap (Submodule.mem_map_of_mem hmem2v)
-          · -- Second term: ⁅b(u₂), ⁅b(u₁), b(v)⁆⁆
-            have hm1v : u₁.length + v.length < m := by
-              have hlen_u : u₁.length + u₂.length = u.length := by rw [← List.length_append, hu_eq]
-              have := List.length_pos_of_ne_nil hu₂L.1; omega
-            have hmem1v : ⁅lyndonLie u₁ hu₁L, lyndonLie v hv⁆ ∈
-                lyndonSpanGe n (u₁.length + v.length) (u₁ ++ v) :=
-              ihm (u₁.length + v.length) hm1v u₁ v hu₁L hv rfl hu1_lt_v
-            let ad2 : FreeLieAlgebra ℤ (Fin n) →ₗ[ℤ] FreeLieAlgebra ℤ (Fin n) :=
-              LieAlgebra.ad ℤ (FreeLieAlgebra ℤ (Fin n)) (lyndonLie u₂ hu₂L)
-            change ad2 ⁅lyndonLie u₁ hu₁L, lyndonLie v hv⁆ ∈ lyndonSpanGe n m (u ++ v)
-            have hmap : Submodule.map ad2 (lyndonSpanGe n (u₁.length + v.length) (u₁ ++ v)) ≤
-                lyndonSpanGe n m (u ++ v) := by
-              rw [lyndonSpanGe, Submodule.map_span, Submodule.span_le]
-              rintro _ ⟨_, ⟨z, hz, hz_len, hz_ge, rfl⟩, rfl⟩
-              change ⁅lyndonLie u₂ hu₂L, lyndonLie z hz⁆ ∈ lyndonSpanGe n m (u ++ v)
-              have hlen2z : u₂.length + z.length = m := by
-                have hlen_u : u₁.length + u₂.length = u.length := by rw [← List.length_append, hu_eq]
-                omega
-              rcases lt_trichotomy u₂ z with h2z | rfl | hz2
-              · have hlt_uv : u ++ v < u₂ ++ z := by
-                  rw [← hu_eq]; exact lyndon_jacobi_cmp1 hu₁L.1 hu₂L hu1_lt_u2
-                have hc_lt : higherWordCount m (u₂ ++ z) < c := by
-                  rw [← hc]
-                  exact higherWordCount_lt (by rw [List.length_append, hlen2z]) hlt_uv
-                exact lyndonSpanGe_mono (le_of_lt hlt_uv)
-                  (ihc (higherWordCount m (u₂ ++ z)) hc_lt u₂ z hu₂L hz hlen2z h2z rfl)
-              · rw [lie_self]; exact Submodule.zero_mem _
-              · rw [← lie_skew]
-                apply Submodule.neg_mem
-                have hlt_uv : u ++ v < z ++ u₂ := by
-                  rw [← hu_eq]; exact lyndon_jacobi_cmp2 hu₂L hv hu2_lt_v hz_len hz_ge
-                have hlenz2 : z.length + u₂.length = m := by omega
-                have hc_lt : higherWordCount m (z ++ u₂) < c := by
-                  rw [← hc]
-                  exact higherWordCount_lt (by rw [List.length_append, hlenz2]) hlt_uv
-                exact lyndonSpanGe_mono (le_of_lt hlt_uv)
-                  (ihc (higherWordCount m (z ++ u₂)) hc_lt z u₂ hz hu₂L hlenz2 hz2 rfl)
-            exact hmap (Submodule.mem_map_of_mem hmem1v)
-
-theorem lyndonLie_span_top (n : ℕ) :
-    Submodule.span ℤ {x : FreeLieAlgebra ℤ (Fin n) | ∃ (w : List (Fin n)) (hw : IsLyndon w),
-      x = lyndonLie w hw} = ⊤ := by
-  let S : Submodule ℤ (FreeLieAlgebra ℤ (Fin n)) :=
-    Submodule.span ℤ {x | ∃ (w : List (Fin n)) (hw : IsLyndon w), x = lyndonLie w hw}
-  -- Show S is a LieSubalgebra (closed under bracket)!
-  have hlie_mem : ∀ x ∈ S, ∀ y ∈ S, ⁅x, y⁆ ∈ S := by
-    intro x hx
-    refine Submodule.span_induction ?_ ?_ ?_ ?_ hx
-    · rintro _ ⟨u, hu, rfl⟩ y hy
-      refine Submodule.span_induction ?_ ?_ ?_ ?_ hy
-      · rintro _ ⟨v, hv, rfl⟩
-        rcases lt_trichotomy u v with huv | rfl | hvu
-        · have h := lyndon_bracket_mem_span (u.length + v.length) u v hu hv rfl huv
-          have hle : lyndonSpanGe n (u.length + v.length) (u ++ v) ≤ S := by
-            apply Submodule.span_mono
-            rintro _ ⟨w, hw, _, _, rfl⟩; exact ⟨w, hw, rfl⟩
-          exact hle h
-        · rw [lie_self]; exact Submodule.zero_mem S
-        · rw [← lie_skew]; apply Submodule.neg_mem
-          have h := lyndon_bracket_mem_span (v.length + u.length) v u hv hu rfl hvu
-          have hle : lyndonSpanGe n (v.length + u.length) (v ++ u) ≤ S := by
-            apply Submodule.span_mono
-            rintro _ ⟨w, hw, _, _, rfl⟩; exact ⟨w, hw, rfl⟩
-          exact hle h
-      · rw [lie_zero]; exact Submodule.zero_mem S
-      · intro a b _ _ ha hb; rw [lie_add]; exact Submodule.add_mem S ha hb
-      · intro r a _ ha; rw [lie_smul]; exact Submodule.smul_mem S r ha
-    · intro y _; rw [zero_lie]; exact Submodule.zero_mem S
-    · intro a b _ _ ha hb y hy; rw [add_lie]; exact Submodule.add_mem S (ha y hy) (hb y hy)
-    · intro r a _ ha y hy; rw [smul_lie]; exact Submodule.smul_mem S r (ha y hy)
-  let L : LieSubalgebra ℤ (FreeLieAlgebra ℤ (Fin n)) :=
-    { S with lie_mem' := fun hx hy => hlie_mem _ hx _ hy }
-  have htop : L = ⊤ := by
-    let f : FreeLieAlgebra ℤ (Fin n) →ₗ⁅ℤ⁆ L :=
-      FreeLieAlgebra.lift ℤ fun a =>
-        ⟨FreeLieAlgebra.of ℤ a, by
-          change FreeLieAlgebra.of ℤ a ∈ S
-          rw [← lyndonLie_singleton a]
-          exact Submodule.subset_span ⟨[a], isLyndon_singleton a, rfl⟩⟩
-    have hcomp : L.incl.comp f = LieHom.id := by
-      apply FreeLieAlgebra.hom_ext
-      intro a
-      change L.incl (f (FreeLieAlgebra.of ℤ a)) = FreeLieAlgebra.of ℤ a
-      have hfa : f (FreeLieAlgebra.of ℤ a) = ⟨FreeLieAlgebra.of ℤ a, by
-          change FreeLieAlgebra.of ℤ a ∈ S
-          rw [← lyndonLie_singleton a]
-          exact Submodule.subset_span ⟨[a], isLyndon_singleton a, rfl⟩⟩ :=
-        FreeLieAlgebra.lift_of_apply _ _
-      rw [hfa]; rfl
-    rw [eq_top_iff]
-    intro x _
-    have hx : (L.incl.comp f) x = x := by rw [hcomp]; rfl
-    rw [← hx]
-    exact (f x).2
-  exact congr_arg LieSubalgebra.toSubmodule htop
-
-theorem lyndonWord_linearIndependent (n : ℕ) :
-    LinearIndependent ℤ (fun w : {w : List (Fin n) // IsLyndon w} => lyndonWord w.1 w.2) := by
-  rw [linearIndependent_iff']
-  intro s g hsum
-  by_contra hne
-  push Not at hne
-  let T : Finset {w : List (Fin n) // IsLyndon w} := s.filter (fun w => g w ≠ 0)
-  have hT : T.Nonempty := by
-    obtain ⟨w, hws, hgw⟩ := hne
-    exact ⟨w, Finset.mem_filter.mpr ⟨hws, hgw⟩⟩
-  obtain ⟨w₀, hw₀T, hw₀_min⟩ := Finset.exists_min_image T (fun w => w.1) hT
-  have hw₀s : w₀ ∈ s := (Finset.mem_filter.mp hw₀T).1
-  have hgw₀ : g w₀ ≠ 0 := (Finset.mem_filter.mp hw₀T).2
-  -- Evaluate hsum at w₀!
-  have heval := congr_arg (fun f : WordAlg n => f.coeff (FreeMonoid.toList.symm w₀.1)) hsum
-  simp only [MonoidAlgebra.coeff_sum, Finsupp.coe_finsetSum, Finset.sum_apply,
-    MonoidAlgebra.coeff_smul, Finsupp.smul_apply, smul_eq_mul, MonoidAlgebra.coeff_zero,
-    Finsupp.zero_apply] at heval
-  rw [Finset.sum_eq_single w₀] at heval
-  · rw [(lyndonWord_triangular w₀.1 w₀.2).2, mul_one] at heval
-    exact hgw₀ heval
-  · intro w hws hw_ne
-    by_cases hgw : g w = 0
-    · rw [hgw, zero_mul]
-    · have hwT : w ∈ T := Finset.mem_filter.mpr ⟨hws, hgw⟩
-      have hle : w₀.1 ≤ w.1 := hw₀_min w hwT
-      have hlt : w₀.1 < w.1 := lt_of_le_of_ne hle (fun h => hw_ne (Subtype.ext h.symm))
-      have h0 : (lyndonWord w.1 w.2).coeff (FreeMonoid.toList.symm w₀.1) = 0 := by
-        by_contra hnz
-        have hge := ((lyndonWord_triangular w.1 w.2).1 w₀.1 hnz).2
-        exact absurd (lt_of_lt_of_le hlt hge) (lt_irrefl _)
-      rw [h0, mul_zero]
-  · intro hnot; exact absurd hw₀s hnot
-
-theorem evalWord_injective (n : ℕ) : Function.Injective (evalWord n) := by
-  let b : {w : List (Fin n) // IsLyndon w} → FreeLieAlgebra ℤ (Fin n) :=
-    fun w => lyndonLie w.1 w.2
-  have hspan : Submodule.span ℤ (Set.range b) = ⊤ := by
-    convert lyndonLie_span_top n using 1
-    congr 1; ext x
-    exact ⟨fun ⟨⟨a, h⟩, hx⟩ => ⟨a, h, hx.symm⟩, fun ⟨w, hw, hx⟩ => ⟨⟨w, hw⟩, hx.symm⟩⟩
-  have hli : LinearIndependent ℤ (fun w => evalWord n (b w)) := lyndonWord_linearIndependent n
-  change Function.Injective (evalWord n).toLinearMap
-  rw [← LinearMap.ker_eq_bot, Submodule.eq_bot_iff]
-  intro x hx
-  have hx_span : x ∈ Submodule.span ℤ (Set.range b) := by rw [hspan]; trivial
-  rw [Finsupp.mem_span_range_iff_exists_finsupp] at hx_span
-  obtain ⟨c, rfl⟩ := hx_span
-  have hsum0 : Finsupp.linearCombination ℤ (fun w => evalWord n (b w)) c = 0 := by
-    rw [Finsupp.linearCombination_apply]
-    have hmap : (evalWord n).toLinearMap (Finsupp.linearCombination ℤ b c) = 0 := hx
-    rw [Finsupp.linearCombination_apply, map_finsuppSum] at hmap
-    simpa [LinearMap.map_smul] using hmap
-  have hc0 : c = 0 := linearIndependent_iff.mp hli c hsum0
-  rw [hc0]; simp
-
-end LyndonBasis
-
-end Part3
-
 namespace Part4
 
 open scoped commutatorElement
@@ -1308,9 +425,6 @@ def gamma (G : Type*) [Group G] : ℕ → Subgroup G
   | 0 => ⊤
   | m + 1 => (⊤ : Subgroup G).lowerCentralSeries m
 
-lemma gamma_zero (G : Type*) [Group G] : gamma G 0 = ⊤ := rfl
-lemma gamma_one (G : Type*) [Group G] : gamma G 1 = ⊤ := rfl
-lemma gamma_two (G : Type*) [Group G] : gamma G 2 = commutator G := Subgroup.top_lowerCentralSeries_one
 lemma gamma_succ {G : Type*} [Group G] (m : ℕ) (hm : 1 ≤ m) :
     gamma G (m + 1) = ⁅gamma G m, (⊤ : Subgroup G)⁆ := by
   cases m with
@@ -1321,71 +435,6 @@ instance gamma_normal (G : Type*) [Group G] (m : ℕ) : (gamma G m).Normal := by
   cases m with
   | zero => change (⊤ : Subgroup G).Normal; infer_instance
   | succ m' => change ((⊤ : Subgroup G).lowerCentralSeries m').Normal; infer_instance
-
-lemma gamma_antitone (G : Type*) [Group G] : Antitone (gamma G) := by
-  intro a b hab
-  cases a with
-  | zero => exact le_top
-  | succ a' =>
-    cases b with
-    | zero => exact absurd hab (Nat.not_succ_le_zero a')
-    | succ b' => exact Subgroup.lowerCentralSeries_antitone (⊤ : Subgroup G) (Nat.succ_le_succ_iff.mp hab)
-
-private lemma three_subgroups_le {G : Type*} [Group G] {A B C N : Subgroup G} [N.Normal]
-    (h1 : ⁅⁅B, C⁆, A⁆ ≤ N) (h2 : ⁅⁅C, A⁆, B⁆ ≤ N) :
-    ⁅⁅A, B⁆, C⁆ ≤ N := by
-  let q := QuotientGroup.mk' N
-  have hq : ∀ H : Subgroup G, H ≤ N ↔ H.map q = ⊥ := by
-    intro H
-    rw [Subgroup.map_eq_bot_iff, QuotientGroup.ker_mk']
-  rw [hq, Subgroup.map_commutator, Subgroup.map_commutator] at h1 h2 ⊢
-  exact Subgroup.commutator_commutator_eq_bot_of_rotate h1 h2
-
-lemma commutator_gamma_le_pos {G : Type*} [Group G] {a b : ℕ} (ha : 1 ≤ a) (hb : 1 ≤ b) :
-    ⁅gamma G a, gamma G b⁆ ≤ gamma G (a + b) := by
-  induction b generalizing a with
-  | zero => omega
-  | succ b' ih =>
-    by_cases hb0 : b' = 0
-    · subst hb0
-      rw [gamma_one, gamma_succ a ha]
-    · have hb' : 1 ≤ b' := by omega
-      rw [gamma_succ b' hb']
-      rw [Subgroup.commutator_comm (gamma G a)]
-      apply three_subgroups_le
-      · rw [Subgroup.commutator_comm (⊤ : Subgroup G), ← gamma_succ a ha]
-        calc ⁅gamma G (a + 1), gamma G b'⁆ ≤ gamma G ((a + 1) + b') := ih (by omega) hb'
-          _ = gamma G (a + (b' + 1)) := by congr 1; omega
-      · rw [← add_assoc, gamma_succ (a + b') (by omega)]
-        exact Subgroup.commutator_mono (ih ha hb') le_rfl
-
-lemma commutator_gamma_le {G : Type*} [Group G] (a b : ℕ) :
-    ⁅gamma G a, gamma G b⁆ ≤ gamma G (a + b) := by
-  cases a with
-  | zero =>
-    rw [zero_add, gamma_zero]
-    exact Subgroup.commutator_le_right ⊤ (gamma G b)
-  | succ a' =>
-    cases b with
-    | zero =>
-      rw [add_zero, gamma_zero]
-      exact Subgroup.commutator_le_left (gamma G (a' + 1)) ⊤
-    | succ b' => exact commutator_gamma_le_pos (Nat.succ_pos _) (Nat.succ_pos _)
-
-lemma commutator_gamma_succ_left {G : Type*} [Group G] (a b : ℕ) :
-    ⁅gamma G (a + 1), gamma G b⁆ ≤ gamma G (a + b + 1) := by
-  cases b with
-  | zero =>
-    rw [add_zero, gamma_zero, ← gamma_succ (a + 1) (Nat.succ_pos _)]
-    exact gamma_antitone G (by omega)
-  | succ b' =>
-    have := commutator_gamma_le_pos (G := G) (a := a + 1) (b := b' + 1) (Nat.succ_pos _) (Nat.succ_pos _)
-    exact le_trans this (gamma_antitone G (by omega))
-
-lemma commutator_gamma_succ_right {G : Type*} [Group G] (a b : ℕ) :
-    ⁅gamma G a, gamma G (b + 1)⁆ ≤ gamma G (a + b + 1) := by
-  rw [Subgroup.commutator_comm, add_comm a b]
-  exact commutator_gamma_succ_left b a
 
 lemma magnus_gamma_inIdealPow (n d : ℕ) : ∀ m ≥ 1, ∀ g ∈ gamma (FreeGroup (Fin n)) m,
     TruncAlg.InIdealPow m ((TruncAlg.magnus n d g : TruncAlg n d) - 1) := by
@@ -1415,921 +464,8 @@ lemma magnus_gamma_inIdealPow (n d : ℕ) : ∀ m ≥ 1, ∀ g ∈ gamma (FreeGr
         rwa [← map_commutatorElement] at h3
       exact hle hg
 
-private structure AbQuot4 (Q : Type*) where
-  val : Q
-
-private def abQuot4AddCommGroup {Q : Type*} [Group Q] (hcomm : ∀ a b : Q, a * b = b * a) :
-    AddCommGroup (AbQuot4 Q) where
-  add x y := ⟨x.1 * y.1⟩
-  zero := ⟨1⟩
-  neg x := ⟨x.1⁻¹⟩
-  nsmul n x := ⟨x.1 ^ n⟩
-  zsmul z x := ⟨x.1 ^ z⟩
-  add_assoc a b c := by cases a; cases b; cases c; exact congr_arg AbQuot4.mk (mul_assoc _ _ _)
-  zero_add a := by cases a; exact congr_arg AbQuot4.mk (one_mul _)
-  add_zero a := by cases a; exact congr_arg AbQuot4.mk (mul_one _)
-  nsmul_zero a := by cases a; exact congr_arg AbQuot4.mk (pow_zero _)
-  nsmul_succ n a := by cases a; exact congr_arg AbQuot4.mk (pow_succ _ _)
-  zsmul_zero' a := by cases a; exact congr_arg AbQuot4.mk (zpow_zero _)
-  zsmul_succ' n a := by
-    cases a with | mk q =>
-    apply congr_arg AbQuot4.mk
-    change q ^ (Int.ofNat (n + 1)) = q ^ (Int.ofNat n) * q
-    rw [Int.ofNat_eq_natCast, Int.ofNat_eq_natCast, zpow_natCast, zpow_natCast, pow_succ]
-  zsmul_neg' n a := by
-    cases a with | mk q =>
-    apply congr_arg AbQuot4.mk
-    change q ^ (Int.negSucc n) = (q ^ (Int.ofNat (n + 1)))⁻¹
-    rw [zpow_negSucc, Int.ofNat_eq_natCast, zpow_natCast]
-  neg_add_cancel a := by cases a; exact congr_arg AbQuot4.mk (inv_mul_cancel _)
-  add_comm a b := by cases a; cases b; exact congr_arg AbQuot4.mk (hcomm _ _)
-
-def GrPiece (G : Type*) [Group G] (m : ℕ) : Type _ :=
-  AbQuot4 (gamma G m ⧸ (gamma G (m + 1)).subgroupOf (gamma G m))
-
-private lemma grPiece_mul_comm {G : Type*} [Group G] (m : ℕ)
-    (a b : gamma G m ⧸ (gamma G (m + 1)).subgroupOf (gamma G m)) :
-    a * b = b * a := by
-  induction a using QuotientGroup.induction_on with | H a =>
-  induction b using QuotientGroup.induction_on with | H b =>
-  apply QuotientGroup.eq.mpr
-  change (a.1 * b.1)⁻¹ * (b.1 * a.1) ∈ gamma G (m + 1)
-  have heq : (a.1 * b.1)⁻¹ * (b.1 * a.1) = ⁅b.1⁻¹, a.1⁻¹⁆ := by
-    rw [commutatorElement_def, inv_inv, inv_inv, mul_inv_rev]; simp only [mul_assoc]
-  rw [heq]
-  cases m with
-  | zero => rw [gamma_one]; trivial
-  | succ m' =>
-    exact gamma_antitone G (by omega)
-      (commutator_gamma_le_pos (Nat.succ_pos _) (Nat.succ_pos _)
-        (Subgroup.commutator_mem_commutator (Subgroup.inv_mem _ b.2) (Subgroup.inv_mem _ a.2)))
-
-instance grPieceAddCommGroup (G : Type*) [Group G] (m : ℕ) : AddCommGroup (GrPiece G m) :=
-  abQuot4AddCommGroup (grPiece_mul_comm m)
-
-abbrev GrLie (G : Type*) [Group G] : Type _ :=
-  DirectSum ℕ (GrPiece G)
-
-def mkGr {G : Type*} [Group G] (m : ℕ) (x : gamma G m) : GrPiece G m :=
-  ⟨QuotientGroup.mk x⟩
-
-private lemma mkGr_eq_iff {G : Type*} [Group G] (m : ℕ) (x y : gamma G m) :
-    mkGr m x = mkGr m y ↔ x.1⁻¹ * y.1 ∈ gamma G (m + 1) := by
-  constructor
-  · intro h
-    unfold mkGr at h
-    exact (@QuotientGroup.eq (gamma G m) _ ((gamma G (m + 1)).subgroupOf (gamma G m)) x y).mp
-      (AbQuot4.mk.inj h)
-  · intro h
-    exact congr_arg AbQuot4.mk
-      ((@QuotientGroup.eq (gamma G m) _ ((gamma G (m + 1)).subgroupOf (gamma G m)) x y).mpr h)
-
-private lemma mkGr_mul {G : Type*} [Group G] (m : ℕ) (x y : gamma G m) :
-    mkGr m (x * y) = mkGr m x + mkGr m y := rfl
-
-private lemma mkGr_one {G : Type*} [Group G] (m : ℕ) :
-    mkGr m (1 : gamma G m) = 0 := rfl
-
-private lemma grPiece_zero_eq_zero {G : Type*} [Group G] (x : GrPiece G 0) : x = 0 := by
-  rcases x with ⟨q⟩
-  induction q using QuotientGroup.induction_on with | H g =>
-  change mkGr 0 g = mkGr 0 1
-  rw [mkGr_eq_iff, gamma_one]; trivial
-
-private lemma comm_conj_mod {G : Type*} [Group G] {m : ℕ}
-    {c : G} (hc : c ∈ gamma G m) (g : G) :
-    (g * c * g⁻¹)⁻¹ * c ∈ gamma G (m + 1) := by
-  have heq : (g * c * g⁻¹)⁻¹ * c = ⁅g, c⁻¹⁆ := by
-    rw [commutatorElement_def, inv_inv]; group
-  rw [heq]
-  cases m with
-  | zero => rw [gamma_one]; trivial
-  | succ m' =>
-    rw [gamma_succ (m' + 1) (Nat.succ_pos _), Subgroup.commutator_comm]
-    exact Subgroup.commutator_mem_commutator (Subgroup.mem_top g) (Subgroup.inv_mem _ hc)
-
-private lemma comm_mul_left_mod {G : Type*} [Group G] {a b : ℕ}
-    (x₁ x₂ : gamma G a) (y : gamma G b) :
-    (⁅x₁.1 * x₂.1, y.1⁆)⁻¹ * (⁅x₁.1, y.1⁆ * ⁅x₂.1, y.1⁆) ∈ gamma G (a + b + 1) := by
-  have hid : ⁅x₁.1 * x₂.1, y.1⁆ = (x₁.1 * ⁅x₂.1, y.1⁆ * x₁.1⁻¹) * ⁅x₁.1, y.1⁆ := by
-    simp only [commutatorElement_def]; group
-  have hc₁ : ⁅x₁.1, y.1⁆ ∈ gamma G (a + b) :=
-    commutator_gamma_le a b (Subgroup.commutator_mem_commutator x₁.2 y.2)
-  have hc₂ : ⁅x₂.1, y.1⁆ ∈ gamma G (a + b) :=
-    commutator_gamma_le a b (Subgroup.commutator_mem_commutator x₂.2 y.2)
-  let N := gamma G (a + b + 1)
-  let q := QuotientGroup.mk' N
-  rw [← QuotientGroup.eq]
-  change q ⁅x₁.1 * x₂.1, y.1⁆ = q (⁅x₁.1, y.1⁆ * ⁅x₂.1, y.1⁆)
-  rw [hid, map_mul (f := q) (x₁.1 * ⁅x₂.1, y.1⁆ * x₁.1⁻¹) ⁅x₁.1, y.1⁆,
-    map_mul (f := q) ⁅x₁.1, y.1⁆ ⁅x₂.1, y.1⁆]
-  have hconj : q (x₁.1 * ⁅x₂.1, y.1⁆ * x₁.1⁻¹) = q ⁅x₂.1, y.1⁆ :=
-    QuotientGroup.eq.mpr (comm_conj_mod hc₂ x₁.1)
-  have hcomm : q ⁅x₂.1, y.1⁆ * q ⁅x₁.1, y.1⁆ = q ⁅x₁.1, y.1⁆ * q ⁅x₂.1, y.1⁆ := by
-    rw [← map_mul, ← map_mul]
-    apply QuotientGroup.eq.mpr
-    have heq : (⁅x₂.1, y.1⁆ * ⁅x₁.1, y.1⁆)⁻¹ * (⁅x₁.1, y.1⁆ * ⁅x₂.1, y.1⁆) = ⁅⁅x₁.1, y.1⁆⁻¹, ⁅x₂.1, y.1⁆⁻¹⁆ := by
-      simp only [commutatorElement_def]; group
-    rw [heq]
-    change _ ∈ gamma G (a + b + 1)
-    cases h : a + b with
-    | zero => rw [gamma_one]; trivial
-    | succ k =>
-      have hc₁' : ⁅x₁.1, y.1⁆ ∈ gamma G (k + 1) := h ▸ hc₁
-      have hc₂' : ⁅x₂.1, y.1⁆ ∈ gamma G (k + 1) := h ▸ hc₂
-      exact gamma_antitone G (by omega)
-        (commutator_gamma_le_pos (Nat.succ_pos _) (Nat.succ_pos _)
-          (Subgroup.commutator_mem_commutator (Subgroup.inv_mem _ hc₁') (Subgroup.inv_mem _ hc₂')))
-  rw [hconj, hcomm]
-
-private lemma comm_mul_right_mod {G : Type*} [Group G] {a b : ℕ}
-    (x : gamma G a) (y₁ y₂ : gamma G b) :
-    (⁅x.1, y₁.1 * y₂.1⁆)⁻¹ * (⁅x.1, y₁.1⁆ * ⁅x.1, y₂.1⁆) ∈ gamma G (a + b + 1) := by
-  have hid : ⁅x.1, y₁.1 * y₂.1⁆ = ⁅x.1, y₁.1⁆ * (y₁.1 * ⁅x.1, y₂.1⁆ * y₁.1⁻¹) := by
-    simp only [commutatorElement_def]; group
-  have hc₂ : ⁅x.1, y₂.1⁆ ∈ gamma G (a + b) :=
-    commutator_gamma_le a b (Subgroup.commutator_mem_commutator x.2 y₂.2)
-  let N := gamma G (a + b + 1)
-  let q := QuotientGroup.mk' N
-  rw [← QuotientGroup.eq]
-  change q ⁅x.1, y₁.1 * y₂.1⁆ = q (⁅x.1, y₁.1⁆ * ⁅x.1, y₂.1⁆)
-  rw [hid, map_mul (f := q) ⁅x.1, y₁.1⁆ (y₁.1 * ⁅x.1, y₂.1⁆ * y₁.1⁻¹),
-    map_mul (f := q) ⁅x.1, y₁.1⁆ ⁅x.1, y₂.1⁆]
-  congr 1
-  exact QuotientGroup.eq.mpr (comm_conj_mod hc₂ y₁.1)
-
-private def grPieceBracket {G : Type*} [Group G] (a b : ℕ) :
-    GrPiece G a →+ GrPiece G b →+ GrPiece G (a + b) :=
-  let f_raw : gamma G a → gamma G b → GrPiece G (a + b) :=
-    fun x y => mkGr (a + b) ⟨⁅x.1, y.1⁆, commutator_gamma_le a b (Subgroup.commutator_mem_commutator x.2 y.2)⟩
-  have hf_right_mul : ∀ x y₁ y₂, f_raw x (y₁ * y₂) = f_raw x y₁ + f_raw x y₂ := fun x y₁ y₂ => by
-    symm; rw [← mkGr_mul, mkGr_eq_iff]
-    have hinv := Subgroup.inv_mem _ (comm_mul_right_mod x y₁ y₂)
-    rwa [show ((⁅x.1, y₁.1 * y₂.1⁆)⁻¹ * (⁅x.1, y₁.1⁆ * ⁅x.1, y₂.1⁆))⁻¹ =
-        (⁅x.1, y₁.1⁆ * ⁅x.1, y₂.1⁆)⁻¹ * ⁅x.1, y₁.1 * y₂.1⁆ by group] at hinv
-  have hf_right_ker : ∀ x (y : gamma G b), y.1 ∈ gamma G (b + 1) → f_raw x y = 0 := fun x y hy => by
-    rw [← mkGr_one, mkGr_eq_iff]
-    simp only [OneMemClass.coe_one, mul_one, Subgroup.inv_mem_iff]
-    exact commutator_gamma_succ_right a b (Subgroup.commutator_mem_commutator x.2 hy)
-  let g_right : gamma G a → GrPiece G b →+ GrPiece G (a + b) := fun x =>
-    let hom : (gamma G b ⧸ (gamma G (b + 1)).subgroupOf (gamma G b)) →*
-        Multiplicative (GrPiece G (a + b)) :=
-      QuotientGroup.lift ((gamma G (b + 1)).subgroupOf (gamma G b))
-        { toFun := fun y => Multiplicative.ofAdd (f_raw x y)
-          map_one' := by
-            change Multiplicative.ofAdd (f_raw x 1) = Multiplicative.ofAdd 0
-            congr 1; exact hf_right_ker x 1 (Subgroup.one_mem _)
-          map_mul' := fun y₁ y₂ => by
-            change Multiplicative.ofAdd (f_raw x (y₁ * y₂)) =
-              Multiplicative.ofAdd (f_raw x y₁ + f_raw x y₂)
-            congr 1; exact hf_right_mul x y₁ y₂ }
-        (fun y hy => by
-          change Multiplicative.ofAdd (f_raw x y) = Multiplicative.ofAdd 0
-          congr 1; exact hf_right_ker x y hy)
-    { toFun := fun q => Multiplicative.toAdd (hom q.1)
-      map_zero' := by change Multiplicative.toAdd (hom 1) = 0; rw [map_one]; rfl
-      map_add' := fun q₁ q₂ => by change Multiplicative.toAdd (hom (q₁.1 * q₂.1)) = _; rw [map_mul]; rfl }
-  have hg_left_mul : ∀ x₁ x₂, g_right (x₁ * x₂) = g_right x₁ + g_right x₂ := by
-    intro x₁ x₂; ext ⟨q⟩
-    induction q using QuotientGroup.induction_on with | H y =>
-    change f_raw (x₁ * x₂) y = f_raw x₁ y + f_raw x₂ y
-    symm; rw [← mkGr_mul, mkGr_eq_iff]
-    have hinv := Subgroup.inv_mem _ (comm_mul_left_mod x₁ x₂ y)
-    rwa [show ((⁅x₁.1 * x₂.1, y.1⁆)⁻¹ * (⁅x₁.1, y.1⁆ * ⁅x₂.1, y.1⁆))⁻¹ =
-        (⁅x₁.1, y.1⁆ * ⁅x₂.1, y.1⁆)⁻¹ * ⁅x₁.1 * x₂.1, y.1⁆ by group] at hinv
-  have hg_left_ker : ∀ (x : gamma G a), x.1 ∈ gamma G (a + 1) → g_right x = 0 := by
-    intro x hx; ext ⟨q⟩
-    induction q using QuotientGroup.induction_on with | H y =>
-    change f_raw x y = 0
-    rw [← mkGr_one, mkGr_eq_iff]
-    simp only [OneMemClass.coe_one, mul_one, Subgroup.inv_mem_iff]
-    exact commutator_gamma_succ_left a b (Subgroup.commutator_mem_commutator hx y.2)
-  let homL : (gamma G a ⧸ (gamma G (a + 1)).subgroupOf (gamma G a)) →*
-      Multiplicative (GrPiece G b →+ GrPiece G (a + b)) :=
-    QuotientGroup.lift ((gamma G (a + 1)).subgroupOf (gamma G a))
-      { toFun := fun x => Multiplicative.ofAdd (g_right x)
-        map_one' := by
-          change Multiplicative.ofAdd (g_right 1) = Multiplicative.ofAdd 0
-          congr 1; exact hg_left_ker 1 (Subgroup.one_mem _)
-        map_mul' := fun x₁ x₂ => by
-          change Multiplicative.ofAdd (g_right (x₁ * x₂)) =
-            Multiplicative.ofAdd (g_right x₁ + g_right x₂)
-          congr 1; exact hg_left_mul x₁ x₂ }
-      (fun x hx => by
-        change Multiplicative.ofAdd (g_right x) = Multiplicative.ofAdd 0
-        congr 1; exact hg_left_ker x hx)
-  { toFun := fun q => Multiplicative.toAdd (homL q.1)
-    map_zero' := by change Multiplicative.toAdd (homL 1) = 0; rw [map_one]; rfl
-    map_add' := fun q₁ q₂ => by change Multiplicative.toAdd (homL (q₁.1 * q₂.1)) = _; rw [map_mul]; rfl }
-
-private lemma grPieceBracket_mk {G : Type*} [Group G] (a b : ℕ)
-    (x : gamma G a) (y : gamma G b) :
-    grPieceBracket a b (mkGr a x) (mkGr b y) =
-      mkGr (a + b) ⟨⁅x.1, y.1⁆, commutator_gamma_le a b (Subgroup.commutator_mem_commutator x.2 y.2)⟩ :=
-  rfl
-
-private def grLieBracket {G : Type*} [Group G] : GrLie G →+ GrLie G →+ GrLie G :=
-  DirectSum.toAddMonoid fun a =>
-    AddMonoidHom.flip <| DirectSum.toAddMonoid fun b =>
-      AddMonoidHom.flip <|
-        (DirectSum.of (GrPiece G) (a + b)).compHom.comp (grPieceBracket a b)
-
-private instance grLieBracketInst (G : Type*) [Group G] : Bracket (GrLie G) (GrLie G) :=
-  ⟨fun x y => grLieBracket x y⟩
-
-private lemma grLie_bracket_of {G : Type*} [Group G] (a b : ℕ)
-    (x : GrPiece G a) (y : GrPiece G b) :
-    ⁅(DirectSum.of (GrPiece G) a x : GrLie G), DirectSum.of (GrPiece G) b y⁆ =
-      DirectSum.of (GrPiece G) (a + b) (grPieceBracket a b x y) := by
-  change grLieBracket (DirectSum.of (GrPiece G) a x) (DirectSum.of (GrPiece G) b y) = _
-  simp [grLieBracket]
-
-private lemma directSum_of_cast {G : Type*} [Group G] {k₁ k₂ : ℕ} (hk : k₁ = k₂) (z : GrPiece G k₁) :
-    DirectSum.of (GrPiece G) k₁ z = DirectSum.of (GrPiece G) k₂ (hk ▸ z) := by
-  subst hk; rfl
-
-private lemma mkGr_cast {G : Type*} [Group G] {m₁ m₂ : ℕ} (hm : m₁ = m₂) (z : gamma G m₁) :
-    hm ▸ mkGr m₁ z = mkGr m₂ ⟨z.1, hm ▸ z.2⟩ := by
-  subst hm; rfl
-
-instance grLieRing (G : Type*) [Group G] : LieRing (GrLie G) where
-  add_lie x y z := congr_arg (fun f => f z) (map_add grLieBracket x y)
-  lie_add x y z := map_add (grLieBracket x) y z
-  lie_self x := by
-    have haddL : ∀ p q r : GrLie G, ⁅p + q, r⁆ = ⁅p, r⁆ + ⁅q, r⁆ :=
-      fun p q r => congr_arg (fun f => f r) (map_add grLieBracket p q)
-    have haddR : ∀ p q r : GrLie G, ⁅p, q + r⁆ = ⁅p, q⁆ + ⁅p, r⁆ :=
-      fun p q r => map_add (grLieBracket p) q r
-    have hskew : ∀ u v : GrLie G, ⁅u, v⁆ + ⁅v, u⁆ = 0 := by
-      intro u v
-      induction u using DirectSum.induction_on with
-      | zero =>
-        change grLieBracket 0 v + grLieBracket v 0 = 0
-        rw [map_zero, map_zero]; simp
-      | of a u₁ =>
-        induction v using DirectSum.induction_on with
-        | zero =>
-          change grLieBracket _ 0 + grLieBracket 0 _ = 0
-          rw [map_zero, map_zero]; simp
-        | of b v₁ =>
-          rw [grLie_bracket_of, grLie_bracket_of]
-          rcases u₁ with ⟨u₁⟩; rcases v₁ with ⟨v₁⟩
-          induction u₁ using QuotientGroup.induction_on with | H g₁ =>
-          induction v₁ using QuotientGroup.induction_on with | H g₂ =>
-          change DirectSum.of (GrPiece G) (a + b) (grPieceBracket a b (mkGr a g₁) (mkGr b g₂)) +
-            DirectSum.of (GrPiece G) (b + a) (grPieceBracket b a (mkGr b g₂) (mkGr a g₁)) = 0
-          rw [grPieceBracket_mk, grPieceBracket_mk,
-            directSum_of_cast (add_comm b a), mkGr_cast (add_comm b a), ← map_add, ← mkGr_mul]
-          have h0 : mkGr (a + b) (⟨⁅g₁.1, g₂.1⁆, commutator_gamma_le a b (Subgroup.commutator_mem_commutator g₁.2 g₂.2)⟩ *
-              ⟨⁅g₂.1, g₁.1⁆, (add_comm b a) ▸ commutator_gamma_le b a (Subgroup.commutator_mem_commutator g₂.2 g₁.2)⟩) = 0 := by
-            rw [← mkGr_one, mkGr_eq_iff]
-            simp only [Subgroup.coe_mul, OneMemClass.coe_one, mul_one, Subgroup.inv_mem_iff]
-            rw [← commutatorElement_inv g₁.1 g₂.1, mul_inv_cancel]
-            exact Subgroup.one_mem _
-          rw [h0, map_zero]
-        | add v₁ v₂ hv₁ hv₂ =>
-          rw [haddR, haddL]
-          calc _ = (⁅DirectSum.of (GrPiece G) a u₁, v₁⁆ + ⁅v₁, DirectSum.of (GrPiece G) a u₁⁆) +
-                   (⁅DirectSum.of (GrPiece G) a u₁, v₂⁆ + ⁅v₂, DirectSum.of (GrPiece G) a u₁⁆) := by abel
-            _ = 0 := by rw [hv₁, hv₂, add_zero]
-      | add u₁ u₂ hu₁ hu₂ =>
-        rw [haddL, haddR]
-        calc _ = (⁅u₁, v⁆ + ⁅v, u₁⁆) + (⁅u₂, v⁆ + ⁅v, u₂⁆) := by abel
-          _ = 0 := by rw [hu₁, hu₂, add_zero]
-    induction x using DirectSum.induction_on with
-    | zero => exact map_zero (grLieBracket 0)
-    | of a u =>
-      rw [grLie_bracket_of]
-      rcases u with ⟨u⟩
-      induction u using QuotientGroup.induction_on with | H g =>
-      change DirectSum.of (GrPiece G) (a + a) (grPieceBracket a a (mkGr a g) (mkGr a g)) = 0
-      rw [grPieceBracket_mk]
-      have h0 : mkGr (a + a) ⟨⁅g.1, g.1⁆,
-          commutator_gamma_le a a (Subgroup.commutator_mem_commutator g.2 g.2)⟩ = 0 := by
-        rw [← mkGr_one, mkGr_eq_iff]; simp [commutatorElement_self]
-      rw [h0, map_zero]
-    | add x y hx hy =>
-      calc ⁅x + y, x + y⁆ = ⁅x, x⁆ + (⁅x, y⁆ + ⁅y, x⁆) + ⁅y, y⁆ := by rw [haddL, haddR, haddR]; abel
-        _ = 0 := by rw [hx, hy, hskew x y, add_zero, zero_add]
-  leibniz_lie x y z := by
-    have haddL : ∀ p q r : GrLie G, ⁅p + q, r⁆ = ⁅p, r⁆ + ⁅q, r⁆ :=
-      fun p q r => congr_arg (fun f => f r) (map_add grLieBracket p q)
-    have haddR : ∀ p q r : GrLie G, ⁅p, q + r⁆ = ⁅p, q⁆ + ⁅p, r⁆ :=
-      fun p q r => map_add (grLieBracket p) q r
-    induction x using DirectSum.induction_on with
-    | zero =>
-      change grLieBracket 0 _ = grLieBracket (grLieBracket 0 y) z + grLieBracket y (grLieBracket 0 z)
-      simp
-    | add x₁ x₂ hx₁ hx₂ =>
-      rw [haddL, haddL, haddL, haddL, haddR, hx₁, hx₂]; abel
-    | of a u =>
-      induction y using DirectSum.induction_on with
-      | zero =>
-        change grLieBracket _ (grLieBracket 0 z) = grLieBracket (grLieBracket _ 0) z + grLieBracket 0 _
-        simp
-      | add y₁ y₂ hy₁ hy₂ =>
-        rw [haddL, haddR, haddR, haddL, haddL, hy₁, hy₂]; abel
-      | of b v =>
-        induction z using DirectSum.induction_on with
-        | zero =>
-          change grLieBracket _ (grLieBracket _ 0) = grLieBracket _ 0 + grLieBracket _ (grLieBracket _ 0)
-          simp
-        | add z₁ z₂ hz₁ hz₂ =>
-          rw [haddR, haddR, haddR, haddR, haddR, hz₁, hz₂]; abel
-        | of c w =>
-          have hzeroL : ∀ p : GrLie G, ⁅(0 : GrLie G), p⁆ = 0 :=
-            fun p => congr_arg (fun f => f p) (map_zero grLieBracket)
-          have hzeroR : ∀ p : GrLie G, ⁅p, (0 : GrLie G)⁆ = 0 :=
-            fun p => map_zero (grLieBracket p)
-          by_cases ha0 : a = 0
-          · subst ha0
-            rw [grPiece_zero_eq_zero u, map_zero, hzeroL, hzeroL, hzeroL, hzeroR, add_zero]
-          by_cases hb0 : b = 0
-          · subst hb0
-            rw [grPiece_zero_eq_zero v, map_zero, hzeroL, hzeroR, hzeroL, hzeroL, add_zero]
-          by_cases hc0 : c = 0
-          · subst hc0
-            rw [grPiece_zero_eq_zero w, map_zero, hzeroR, hzeroR, hzeroR, hzeroR, add_zero]
-          rcases u with ⟨u⟩; rcases v with ⟨v⟩; rcases w with ⟨w⟩
-          induction u using QuotientGroup.induction_on with | H g₁ =>
-          induction v using QuotientGroup.induction_on with | H g₂ =>
-          induction w using QuotientGroup.induction_on with | H g₃ =>
-          have ha1 : 1 ≤ a := Nat.pos_of_ne_zero ha0
-          have hb1 : 1 ≤ b := Nat.pos_of_ne_zero hb0
-          have hc1 : 1 ≤ c := Nat.pos_of_ne_zero hc0
-          -- Hall-Witt modulo N = gamma G (a + b + c + 1)
-          have hwitt := commutatorElement_commutatorElement_conj_mul g₁.1 g₂.1 g₃.1
-          let M := a + b + c
-          let N := gamma G (M + 1)
-          let q := QuotientGroup.mk' N
-          have hconj_eq : ∀ {i j k : ℕ} (hi : i + j + k = M) (p : gamma G i) (r : gamma G j) (s : gamma G k),
-              1 ≤ i → 1 ≤ j → 1 ≤ k →
-              q ⁅⁅p.1, r.1⁆, r.1 * s.1 * r.1⁻¹⁆ = q ⁅⁅p.1, r.1⁆, s.1⁆ := by
-            intro i j k hi p r s hi1 hj1 hk1
-            have hpr : ⁅p.1, r.1⁆ ∈ gamma G (i + j) :=
-              commutator_gamma_le_pos hi1 hj1 (Subgroup.commutator_mem_commutator p.2 r.2)
-            have hrs : s.1⁻¹ * (r.1 * s.1 * r.1⁻¹) ∈ gamma G (k + 1) := by
-              have hinv := Subgroup.inv_mem _ (comm_conj_mod s.2 r.1)
-              rwa [show ((r.1 * s.1 * r.1⁻¹)⁻¹ * s.1)⁻¹ = s.1⁻¹ * (r.1 * s.1 * r.1⁻¹) by group] at hinv
-            let d := s.1⁻¹ * (r.1 * s.1 * r.1⁻¹)
-            have heq : r.1 * s.1 * r.1⁻¹ = s.1 * d := by simp [d]
-            rw [heq]
-            have hid : ⁅⁅p.1, r.1⁆, s.1 * d⁆ = ⁅⁅p.1, r.1⁆, s.1⁆ * (s.1 * ⁅⁅p.1, r.1⁆, d⁆ * s.1⁻¹) := by
-              simp only [commutatorElement_def]; group
-            rw [hid, map_mul]
-            have hd0 : q (s.1 * ⁅⁅p.1, r.1⁆, d⁆ * s.1⁻¹) = 1 := by
-              change (QuotientGroup.mk _ : G ⧸ N) = 1
-              rw [QuotientGroup.eq_one_iff]
-              have hcomm_d : ⁅⁅p.1, r.1⁆, d⁆ ∈ gamma G ((i + j) + (k + 1)) :=
-                commutator_gamma_le_pos (by omega) (by omega) (Subgroup.commutator_mem_commutator hpr hrs)
-              have hcomm_N : ⁅⁅p.1, r.1⁆, d⁆ ∈ N := by
-                simpa only [N, show M + 1 = (i + j) + (k + 1) by omega] using hcomm_d
-              exact Subgroup.Normal.conj_mem (gamma_normal G (M + 1)) _ hcomm_N _
-            rw [hd0, mul_one]
-          have hq_witt : q ⁅⁅g₁.1, g₂.1⁆, g₃.1⁆ * q ⁅⁅g₂.1, g₃.1⁆, g₁.1⁆ * q ⁅⁅g₃.1, g₁.1⁆, g₂.1⁆ = 1 := by
-            rw [← hconj_eq (by omega) g₁ g₂ g₃ ha1 hb1 hc1,
-              ← hconj_eq (by omega) g₂ g₃ g₁ hb1 hc1 ha1,
-              ← hconj_eq (by omega) g₃ g₁ g₂ hc1 ha1 hb1,
-              ← map_mul, ← map_mul, hwitt, map_one]
-          have hq_comm : ∀ x y : G, x ∈ gamma G M → y ∈ gamma G M → q x * q y = q y * q x := by
-            intro x y hx hy
-            rw [← map_mul, ← map_mul]
-            apply QuotientGroup.eq.mpr
-            have heq : (x * y)⁻¹ * (y * x) = ⁅y⁻¹, x⁻¹⁆ := by
-              rw [commutatorElement_def, inv_inv, inv_inv, mul_inv_rev]; simp only [mul_assoc]
-            rw [heq]
-            exact gamma_antitone G (by omega) (commutator_gamma_le_pos (by omega) (by omega)
-              (Subgroup.commutator_mem_commutator (Subgroup.inv_mem _ hy) (Subgroup.inv_mem _ hx)))
-          have hq_inv : ∀ x y : G, q ⁅x, y⁆ = (q ⁅y, x⁆)⁻¹ := by
-            intro x y; rw [← map_inv, commutatorElement_inv]
-          have hq_leibniz : q ⁅g₁.1, ⁅g₂.1, g₃.1⁆⁆ = q ⁅⁅g₁.1, g₂.1⁆, g₃.1⁆ * q ⁅g₂.1, ⁅g₁.1, g₃.1⁆⁆ := by
-            have h31 : ⁅g₃.1, g₁.1⁆ = ⁅g₁.1, g₃.1⁆⁻¹ := (commutatorElement_inv _ _).symm
-            have hinv2 : q ⁅⁅g₃.1, g₁.1⁆, g₂.1⁆ = q ⁅g₂.1, ⁅g₁.1, g₃.1⁆⁆ := by
-              rw [hq_inv, h31]
-              have h13 : ⁅g₁.1, g₃.1⁆ ∈ gamma G (a + c) :=
-                commutator_gamma_le_pos ha1 hc1 (Subgroup.commutator_mem_commutator g₁.2 g₃.2)
-              have h2 : q ⁅g₂.1, ⁅g₁.1, g₃.1⁆⁻¹⁆ = (q ⁅g₂.1, ⁅g₁.1, g₃.1⁆⁆)⁻¹ := by
-                have hleft : ⁅g₂.1, ⁅g₁.1, g₃.1⁆⁻¹⁆ =
-                    ⁅g₁.1, g₃.1⁆⁻¹ * ⁅⁅g₁.1, g₃.1⁆, g₂.1⁆ * (⁅g₁.1, g₃.1⁆⁻¹)⁻¹ := by
-                  simp only [commutatorElement_def]; group
-                have hright : (q ⁅g₂.1, ⁅g₁.1, g₃.1⁆⁆)⁻¹ = q ⁅⁅g₁.1, g₃.1⁆, g₂.1⁆ := by
-                  rw [← map_inv, commutatorElement_inv]
-                rw [hleft, hright]
-                apply QuotientGroup.eq.mpr
-                have hmem : ⁅⁅g₁.1, g₃.1⁆, g₂.1⁆ ∈ gamma G M := by
-                  have := commutator_gamma_le_pos (by omega) hb1
-                    (Subgroup.commutator_mem_commutator h13 g₂.2)
-                  simpa only [show M = a + c + b by omega] using this
-                exact comm_conj_mod hmem ⁅g₁.1, g₃.1⁆⁻¹
-              rw [h2, inv_inv]
-            rw [hinv2] at hq_witt
-            rw [hq_inv g₁.1 ⁅g₂.1, g₃.1⁆]
-            have hB : ⁅⁅g₂.1, g₃.1⁆, g₁.1⁆ ∈ gamma G M := by
-              have := commutator_gamma_le_pos (by omega) ha1
-                (Subgroup.commutator_mem_commutator
-                  (commutator_gamma_le_pos hb1 hc1 (Subgroup.commutator_mem_commutator g₂.2 g₃.2)) g₁.2)
-              simpa only [show M = b + c + a by omega] using this
-            have hC : ⁅g₂.1, ⁅g₁.1, g₃.1⁆⁆ ∈ gamma G M := by
-              have := commutator_gamma_le_pos hb1 (by omega)
-                (Subgroup.commutator_mem_commutator g₂.2
-                  (commutator_gamma_le_pos ha1 hc1 (Subgroup.commutator_mem_commutator g₁.2 g₃.2)))
-              simpa only [show M = b + (a + c) by omega] using this
-            have hBC := hq_comm _ _ hB hC
-            calc (q ⁅⁅g₂.1, g₃.1⁆, g₁.1⁆)⁻¹
-                = (q ⁅⁅g₁.1, g₂.1⁆, g₃.1⁆ * q ⁅⁅g₂.1, g₃.1⁆, g₁.1⁆ * q ⁅g₂.1, ⁅g₁.1, g₃.1⁆⁆) *
-                  (q ⁅⁅g₂.1, g₃.1⁆, g₁.1⁆)⁻¹ := by rw [hq_witt, one_mul]
-              _ = q ⁅⁅g₁.1, g₂.1⁆, g₃.1⁆ * (q ⁅⁅g₂.1, g₃.1⁆, g₁.1⁆ * q ⁅g₂.1, ⁅g₁.1, g₃.1⁆⁆) *
-                  (q ⁅⁅g₂.1, g₃.1⁆, g₁.1⁆)⁻¹ := by simp only [mul_assoc]
-              _ = q ⁅⁅g₁.1, g₂.1⁆, g₃.1⁆ * (q ⁅g₂.1, ⁅g₁.1, g₃.1⁆⁆ * q ⁅⁅g₂.1, g₃.1⁆, g₁.1⁆) *
-                  (q ⁅⁅g₂.1, g₃.1⁆, g₁.1⁆)⁻¹ := by rw [hBC]
-              _ = q ⁅⁅g₁.1, g₂.1⁆, g₃.1⁆ * q ⁅g₂.1, ⁅g₁.1, g₃.1⁆⁆ := by
-                  rw [mul_assoc, mul_inv_cancel_right]
-          change ⁅DirectSum.of (GrPiece G) a (mkGr a g₁),
-              ⁅DirectSum.of (GrPiece G) b (mkGr b g₂),
-               DirectSum.of (GrPiece G) c (mkGr c g₃)⁆⁆ =
-            ⁅⁅DirectSum.of (GrPiece G) a (mkGr a g₁),
-              DirectSum.of (GrPiece G) b (mkGr b g₂)⁆,
-              DirectSum.of (GrPiece G) c (mkGr c g₃)⁆ +
-            ⁅DirectSum.of (GrPiece G) b (mkGr b g₂),
-              ⁅DirectSum.of (GrPiece G) a (mkGr a g₁),
-               DirectSum.of (GrPiece G) c (mkGr c g₃)⁆⁆
-          simp only [grLie_bracket_of, grPieceBracket_mk]
-          rw [directSum_of_cast (show a + (b + c) = M by omega),
-            directSum_of_cast (show b + (a + c) = M by omega), ← map_add]
-          congr 1
-          rw [mkGr_cast (show a + (b + c) = M by omega),
-            mkGr_cast (show b + (a + c) = M by omega),
-            ← mkGr_mul, mkGr_eq_iff]
-          rw [← map_mul (f := q)] at hq_leibniz
-          exact QuotientGroup.eq.mp hq_leibniz
-
-abbrev WordAlg4 (n : ℕ) : Type := MonoidAlgebra ℤ (FreeMonoid (Fin n))
-
-private noncomputable local instance (priority := 100) wordAlg4LieRing (n : ℕ) :
-    LieRing (WordAlg4 n) := LieRing.ofAssociativeRing
-
-private def wordEquiv4 (n m : ℕ) : (Fin m → Fin n) ≃ {w : List (Fin n) // w.length = m} where
-  toFun f := ⟨List.ofFn f, List.length_ofFn⟩
-  invFun w i := w.1[i.1]'(by rw [w.2]; exact i.2)
-  left_inv f := by ext i; simp
-  right_inv w := by
-    ext : 1; apply List.ext_getElem
-    · simp [w.2]
-    · intro i hi1 hi2; simp
-
-private noncomputable instance wordFintype4 (n m : ℕ) :
-    Fintype {w : List (Fin n) // w.length = m} :=
-  Fintype.ofEquiv (Fin m → Fin n) (wordEquiv4 n m)
-
-noncomputable def grMagnusRaw (n m : ℕ) (g : FreeGroup (Fin n)) : WordAlg4 n :=
-  if m = 0 then 0
-  else ∑ w : {w : List (Fin n) // w.length = m},
-    MonoidAlgebra.single (FreeMonoid.toList.symm w.1)
-      (((TruncAlg.magnus n m g : TruncAlg n m) - 1) ⟨w.1, le_of_eq w.2⟩)
-
-lemma grMagnusRaw_coeff {n m : ℕ} (hm : 1 ≤ m) (g : FreeGroup (Fin n)) (w : List (Fin n)) :
-    (grMagnusRaw n m g).coeff (FreeMonoid.toList.symm w) =
-      if hw : w.length = m then ((TruncAlg.magnus n m g : TruncAlg n m) - 1) ⟨w, le_of_eq hw⟩
-      else 0 := by
-  classical
-  unfold grMagnusRaw
-  rw [if_neg (by omega), MonoidAlgebra.coeff_sum, Finsupp.coe_finsetSum, Finset.sum_apply]
-  by_cases hw : w.length = m
-  · rw [dif_pos hw, Finset.sum_eq_single (⟨w, hw⟩ : {w : List (Fin n) // w.length = m})]
-    · rw [MonoidAlgebra.coeff_single, Finsupp.single_apply, if_pos rfl]
-    · intro u _ hu
-      rw [MonoidAlgebra.coeff_single, Finsupp.single_apply, if_neg]
-      intro h; apply hu; apply Subtype.ext; exact FreeMonoid.toList.symm.injective h
-    · intro h; exact absurd (Finset.mem_univ _) h
-  · rw [dif_neg hw]
-    apply Finset.sum_eq_zero
-    intro u _
-    rw [MonoidAlgebra.coeff_single, Finsupp.single_apply, if_neg]
-    intro h; have := FreeMonoid.toList.symm.injective h; rw [← this] at hw; exact hw u.2
-
-noncomputable def grMagnusPiece (n m : ℕ) : GrPiece (FreeGroup (Fin n)) m →+ WordAlg4 n :=
-  if hm : m = 0 then 0
-  else
-    have hm1 : 1 ≤ m := Nat.pos_of_ne_zero hm
-    let F := FreeGroup (Fin n)
-    let hom : (gamma F m ⧸ (gamma F (m + 1)).subgroupOf (gamma F m)) →* Multiplicative (WordAlg4 n) :=
-      QuotientGroup.lift ((gamma F (m + 1)).subgroupOf (gamma F m))
-        { toFun := fun g => Multiplicative.ofAdd (grMagnusRaw n m g.1)
-          map_one' := by
-            change Multiplicative.ofAdd (grMagnusRaw n m 1) = Multiplicative.ofAdd 0
-            refine congr_arg Multiplicative.ofAdd ?_
-            apply MonoidAlgebra.ext; ext x
-            rw [← FreeMonoid.toList.symm_apply_apply x, grMagnusRaw_coeff hm1]
-            simp
-          map_mul' := fun g₁ g₂ => by
-            change Multiplicative.ofAdd (grMagnusRaw n m (g₁.1 * g₂.1)) =
-              Multiplicative.ofAdd (grMagnusRaw n m g₁.1 + grMagnusRaw n m g₂.1)
-            refine congr_arg Multiplicative.ofAdd ?_
-            apply MonoidAlgebra.ext; ext x
-            rw [← FreeMonoid.toList.symm_apply_apply x, MonoidAlgebra.coeff_add, Finsupp.add_apply,
-              grMagnusRaw_coeff hm1, grMagnusRaw_coeff hm1, grMagnusRaw_coeff hm1]
-            split_ifs with hw
-            · have h1 := magnus_gamma_inIdealPow n m m hm1 g₁.1 g₁.2
-              have h2 := magnus_gamma_inIdealPow n m m hm1 g₂.1 g₂.2
-              have h3 := (TruncAlg.mul_sub_one_lead hm1 h1 h2).2 ⟨_, le_of_eq hw⟩ hw
-              rwa [← map_mul] at h3
-            · simp }
-        (fun g hg => by
-          change Multiplicative.ofAdd (grMagnusRaw n m g.1) = Multiplicative.ofAdd 0
-          refine congr_arg Multiplicative.ofAdd ?_
-          apply MonoidAlgebra.ext; ext x
-          rw [← FreeMonoid.toList.symm_apply_apply x, grMagnusRaw_coeff hm1]
-          split_ifs with hw
-          · have h1 := magnus_gamma_inIdealPow n m (m + 1) (by omega) g.1 hg
-            exact h1 ⟨_, le_of_eq hw⟩ (by dsimp only; omega)
-          · simp)
-    { toFun := fun q => Multiplicative.toAdd (hom q.1)
-      map_zero' := by change Multiplicative.toAdd (hom 1) = 0; rw [map_one]; rfl
-      map_add' := fun q₁ q₂ => by change Multiplicative.toAdd (hom (q₁.1 * q₂.1)) = _; rw [map_mul]; rfl }
-
-lemma grMagnusPiece_mk {n m : ℕ} (hm : 1 ≤ m) (g : gamma (FreeGroup (Fin n)) m) :
-    grMagnusPiece n m (mkGr m g) = grMagnusRaw n m g.1 := by
-  unfold grMagnusPiece
-  rw [dif_neg (by omega)]
-  rfl
-
-noncomputable def grMagnus (n : ℕ) : GrLie (FreeGroup (Fin n)) →ₗ⁅ℤ⁆ WordAlg4 n :=
-  let toAdd : GrLie (FreeGroup (Fin n)) →+ WordAlg4 n :=
-    DirectSum.toAddMonoid (grMagnusPiece n)
-  { toAdd.toIntLinearMap with
-    map_lie' := fun {x y} => by
-      change toAdd ⁅x, y⁆ = toAdd x * toAdd y - toAdd y * toAdd x
-      induction x using DirectSum.induction_on with
-      | zero => simp [toAdd]
-      | add x₁ x₂ hx₁ hx₂ =>
-        rw [add_lie, map_add, map_add, hx₁, hx₂]; noncomm_ring
-      | of a u =>
-        induction y using DirectSum.induction_on with
-        | zero => simp [toAdd]
-        | add y₁ y₂ hy₁ hy₂ =>
-          rw [lie_add, map_add, map_add, hy₁, hy₂]; noncomm_ring
-        | of b v =>
-          by_cases ha0 : a = 0
-          · subst ha0
-            rw [grPiece_zero_eq_zero u, map_zero, zero_lie, map_zero, zero_mul, mul_zero, sub_self]
-          by_cases hb0 : b = 0
-          · subst hb0
-            rw [grPiece_zero_eq_zero v, map_zero, lie_zero, map_zero, mul_zero, zero_mul, sub_self]
-          have ha1 : 1 ≤ a := Nat.pos_of_ne_zero ha0
-          have hb1 : 1 ≤ b := Nat.pos_of_ne_zero hb0
-          rw [grLie_bracket_of]
-          rcases u with ⟨u⟩; rcases v with ⟨v⟩
-          induction u using QuotientGroup.induction_on with | H g₁ =>
-          induction v using QuotientGroup.induction_on with | H g₂ =>
-          change toAdd (DirectSum.of (GrPiece _) (a + b) (grPieceBracket a b (mkGr a g₁) (mkGr b g₂))) =
-            toAdd (DirectSum.of (GrPiece _) a (mkGr a g₁)) *
-              toAdd (DirectSum.of (GrPiece _) b (mkGr b g₂)) -
-            toAdd (DirectSum.of (GrPiece _) b (mkGr b g₂)) *
-              toAdd (DirectSum.of (GrPiece _) a (mkGr a g₁))
-          rw [grPieceBracket_mk]
-          simp only [toAdd, DirectSum.toAddMonoid_of, grMagnusPiece_mk ha1, grMagnusPiece_mk hb1,
-            grMagnusPiece_mk (show 1 ≤ a + b by omega)]
-          -- Compare coefficients on every word w : FreeMonoid (Fin n)!
-          apply MonoidAlgebra.ext; ext w0
-          rw [← FreeMonoid.toList.symm_apply_apply w0]
-          set w := FreeMonoid.toList w0
-          rw [grMagnusRaw_coeff (by omega), MonoidAlgebra.coeff_sub, Finsupp.sub_apply]
-          -- Helper: coefficient of product of grMagnusRaw p x₁ and grMagnusRaw q x₂
-          have hmul_raw : ∀ (d p q : ℕ) (hp : 1 ≤ p) (hq : 1 ≤ q) (hd : p + q ≤ d)
-              (x₁ : gamma (FreeGroup (Fin n)) p) (x₂ : gamma (FreeGroup (Fin n)) q),
-              (grMagnusRaw n p x₁.1 * grMagnusRaw n q x₂.1).coeff (FreeMonoid.toList.symm w) =
-                if hw : w.length = p + q then
-                  (((TruncAlg.magnus n d x₁.1 : TruncAlg n d) - 1) *
-                   ((TruncAlg.magnus n d x₂.1 : TruncAlg n d) - 1)) ⟨w, by omega⟩
-                else 0 := by
-            intro d p q hp hq hd x₁ x₂
-            classical
-            rw [MonoidAlgebra.mul_def]
-            simp only [MonoidAlgebra.coeff_sum, Finsupp.coe_finsetSum, Finset.sum_apply,
-              Finsupp.sum, MonoidAlgebra.coeff_single, Finsupp.single_apply]
-            by_cases hw : w.length = p + q
-            · rw [dif_pos hw]
-              -- LHS: only x = w.take p and y = w.drop p contribute!
-              let wp : FreeMonoid (Fin n) := FreeMonoid.toList.symm (w.take p)
-              let wq : FreeMonoid (Fin n) := FreeMonoid.toList.symm (w.drop p)
-              have hwp_len : (w.take p).length = p := List.length_take_of_le (by omega)
-              have hwq_len : (w.drop p).length = q := by simp; omega
-              have hprod_eq : wp * wq = FreeMonoid.toList.symm w := by
-                apply FreeMonoid.toList.injective
-                simp [wp, wq, List.take_append_drop]
-              have hLHS : ∑ x ∈ (grMagnusRaw n p x₁.1).coeff.support,
-                  ∑ y ∈ (grMagnusRaw n q x₂.1).coeff.support,
-                    (if x * y = FreeMonoid.toList.symm w then
-                      (grMagnusRaw n p x₁.1).coeff x * (grMagnusRaw n q x₂.1).coeff y else 0) =
-                  (grMagnusRaw n p x₁.1).coeff wp * (grMagnusRaw n q x₂.1).coeff wq := by
-                have hinner : ∀ x ∈ (grMagnusRaw n p x₁.1).coeff.support,
-                    ∑ y ∈ (grMagnusRaw n q x₂.1).coeff.support,
-                      (if x * y = FreeMonoid.toList.symm w then
-                        (grMagnusRaw n p x₁.1).coeff x * (grMagnusRaw n q x₂.1).coeff y else 0) =
-                    if x = wp then (grMagnusRaw n p x₁.1).coeff wp * (grMagnusRaw n q x₂.1).coeff wq else 0 := by
-                  intro x hx
-                  have hx_len : (FreeMonoid.toList x).length = p := by
-                    have hnz := Finsupp.mem_support_iff.mp hx
-                    rw [← FreeMonoid.toList.symm_apply_apply x, grMagnusRaw_coeff hp] at hnz
-                    split_ifs at hnz with hl
-                    · exact hl
-                    · exact absurd rfl hnz
-                  by_cases hxw : x = wp
-                  · subst hxw; rw [if_pos rfl]
-                    by_cases hwq_supp : wq ∈ (grMagnusRaw n q x₂.1).coeff.support
-                    · rw [Finset.sum_eq_single wq]
-                      · rw [if_pos hprod_eq]
-                      · intro y _ hy
-                        rw [if_neg]; intro hmul; apply hy
-                        have := congr_arg FreeMonoid.toList hmul
-                        simp only [FreeMonoid.toList_mul, Equiv.apply_symm_apply, wp] at this
-                        have := List.append_cancel_left (by rwa [List.take_append_drop] :
-                          w.take p ++ FreeMonoid.toList y = w.take p ++ w.drop p)
-                        exact FreeMonoid.toList.injective (by simpa [wq] using this)
-                      · intro h; exact absurd hwq_supp h
-                    · rw [Finsupp.notMem_support_iff.mp hwq_supp, mul_zero]
-                      apply Finset.sum_eq_zero; intro y hy
-                      rw [if_neg]; intro hmul
-                      have := congr_arg FreeMonoid.toList hmul
-                      simp only [FreeMonoid.toList_mul, Equiv.apply_symm_apply, wp] at this
-                      have hy_eq : FreeMonoid.toList y = w.drop p :=
-                        List.append_cancel_left (by rwa [List.take_append_drop] :
-                          w.take p ++ FreeMonoid.toList y = w.take p ++ w.drop p)
-                      exact hwq_supp (by rwa [show wq = y from FreeMonoid.toList.injective (by simpa [wq] using hy_eq.symm)])
-                  · rw [if_neg hxw]
-                    apply Finset.sum_eq_zero; intro y _
-                    rw [if_neg]; intro hmul; apply hxw
-                    have := congr_arg (fun l => (FreeMonoid.toList l).take p) hmul
-                    simp only [FreeMonoid.toList_mul, Equiv.apply_symm_apply, List.take_left' hx_len] at this
-                    exact FreeMonoid.toList.injective (by simpa [wp] using this)
-                rw [Finset.sum_congr rfl hinner]
-                by_cases hwp_supp : wp ∈ (grMagnusRaw n p x₁.1).coeff.support
-                · rw [Finset.sum_eq_single wp (fun _ _ h => if_neg h) (fun h => absurd hwp_supp h), if_pos rfl]
-                · rw [Finsupp.notMem_support_iff.mp hwp_supp, zero_mul]
-                  apply Finset.sum_eq_zero; intro x hx
-                  rw [if_neg]; rintro rfl; exact hwp_supp hx
-              rw [hLHS, TruncAlg.mul_apply]
-              -- RHS: only j = p contributes because x₁ ∈ I^p and x₂ ∈ I^q!
-              have hx₁_I := magnus_gamma_inIdealPow n d p hp x₁.1 x₁.2
-              have hx₂_I := magnus_gamma_inIdealPow n d q hq x₂.1 x₂.2
-              rw [Finset.sum_eq_single (⟨p, by omega⟩ : Fin (w.length + 1))]
-              · simp only [wp, wq, grMagnusRaw_coeff hp, grMagnusRaw_coeff hq, dif_pos hwp_len, dif_pos hwq_len]
-                congr 1
-                · simp only [TruncAlg.sub_apply, TruncAlg.one_apply,
-                    TruncAlg.magnus_restrict (show p ≤ d by omega)]
-                · simp only [TruncAlg.sub_apply, TruncAlg.one_apply,
-                    TruncAlg.magnus_restrict (show q ≤ d by omega)]
-              · intro j _ hj
-                have hj_ne : j.1 ≠ p := fun h => hj (Fin.ext h)
-                by_cases hlt : j.1 < p
-                · rw [hx₁_I ⟨w.take j.1, _⟩ (by rw [List.length_take_of_le (Nat.le_of_lt_succ j.2)]; exact hlt), zero_mul]
-                · rw [hx₂_I ⟨w.drop j.1, _⟩ (by simp; omega), mul_zero]
-              · intro h; exact absurd (Finset.mem_univ _) h
-            · rw [dif_neg hw]
-              apply Finset.sum_eq_zero; intro x hx
-              apply Finset.sum_eq_zero; intro y hy
-              rw [if_neg]; intro hmul
-              have hx_len : (FreeMonoid.toList x).length = p := by
-                have hnz := Finsupp.mem_support_iff.mp hx
-                rw [← FreeMonoid.toList.symm_apply_apply x, grMagnusRaw_coeff hp] at hnz
-                split_ifs at hnz with hl; exact hl; exact absurd rfl hnz
-              have hy_len : (FreeMonoid.toList y).length = q := by
-                have hnz := Finsupp.mem_support_iff.mp hy
-                rw [← FreeMonoid.toList.symm_apply_apply y, grMagnusRaw_coeff hq] at hnz
-                split_ifs at hnz with hl; exact hl; exact absurd rfl hnz
-              have hlen := congr_arg (fun l => (FreeMonoid.toList l).length) hmul
-              simp only [FreeMonoid.toList_mul, List.length_append, Equiv.apply_symm_apply, hx_len, hy_len] at hlen
-              exact hw hlen.symm
-          rw [hmul_raw (a + b) a b ha1 hb1 le_rfl g₁ g₂, hmul_raw (a + b) b a hb1 ha1 (by omega) g₂ g₁]
-          by_cases hw : w.length = a + b
-          · have hw' : w.length = b + a := by omega
-            rw [dif_pos hw, dif_pos hw, dif_pos hw']
-            have h1 := magnus_gamma_inIdealPow n (a + b) a ha1 g₁.1 g₁.2
-            have h2 := magnus_gamma_inIdealPow n (a + b) b hb1 g₂.1 g₂.2
-            have hcomm := (TruncAlg.comm_sub_one_lead ha1 hb1 h1 h2).2 ⟨w, le_of_eq hw⟩ hw
-            rw [← map_commutatorElement] at hcomm
-            rw [hcomm, TruncAlg.sub_apply]
-          · have hw' : w.length ≠ b + a := by omega
-            rw [dif_neg hw, dif_neg hw, dif_neg hw', sub_self] }
-
-noncomputable def freeLieToGrLie (n : ℕ) :
-    FreeLieAlgebra ℤ (Fin n) →ₗ⁅ℤ⁆ GrLie (FreeGroup (Fin n)) :=
-  FreeLieAlgebra.lift ℤ fun i =>
-    DirectSum.of (GrPiece (FreeGroup (Fin n))) 1 (mkGr 1 ⟨FreeGroup.of i, trivial⟩)
-
-theorem freeLieToGrLie_surjective (n : ℕ) : Function.Surjective (freeLieToGrLie n) := by
-  let F := FreeGroup (Fin n)
-  let R : LieSubalgebra ℤ (GrLie F) := (freeLieToGrLie n).range
-  have hof_deg1 : ∀ g : F, DirectSum.of (GrPiece F) 1 (mkGr 1 ⟨g, trivial⟩) ∈ R := by
-    intro g
-    induction g using FreeGroup.induction_on with
-    | C1 =>
-      change DirectSum.of (GrPiece F) 1 (mkGr 1 1) ∈ R
-      rw [mkGr_one, map_zero]; exact R.zero_mem
-    | of i =>
-      exact ⟨FreeLieAlgebra.of ℤ i, FreeLieAlgebra.lift_of_apply _ _⟩
-    | inv_of i =>
-      have hmem : DirectSum.of (GrPiece F) 1 (mkGr 1 ⟨FreeGroup.of i, trivial⟩) ∈ R :=
-        ⟨FreeLieAlgebra.of ℤ i, FreeLieAlgebra.lift_of_apply _ _⟩
-      have hneg : DirectSum.of (GrPiece F) 1 (mkGr 1 ⟨(FreeGroup.of i)⁻¹, trivial⟩) =
-          -(DirectSum.of (GrPiece F) 1 (mkGr 1 ⟨FreeGroup.of i, trivial⟩)) := by
-        rw [← map_neg]; rfl
-      rw [hneg]; exact R.neg_mem hmem
-    | mul a b ha hb =>
-      have hmul : DirectSum.of (GrPiece F) 1 (mkGr 1 ⟨a * b, trivial⟩) =
-          DirectSum.of (GrPiece F) 1 (mkGr 1 ⟨a, trivial⟩) +
-          DirectSum.of (GrPiece F) 1 (mkGr 1 ⟨b, trivial⟩) := by
-        rw [← map_add]; rfl
-      rw [hmul]; exact R.add_mem ha hb
-  have hof_mem : ∀ m : ℕ, ∀ x : GrPiece F m, DirectSum.of (GrPiece F) m x ∈ R := by
-    intro m
-    induction m with
-    | zero =>
-      intro x; rw [grPiece_zero_eq_zero x, map_zero]; exact R.zero_mem
-    | succ m ih =>
-      by_cases hm0 : m = 0
-      · subst hm0
-        intro x; rcases x with ⟨q⟩
-        induction q using QuotientGroup.induction_on with | H g =>
-        exact hof_deg1 g.1
-      · have hm1 : 1 ≤ m := Nat.pos_of_ne_zero hm0
-        intro x; rcases x with ⟨q⟩
-        induction q using QuotientGroup.induction_on with | H g =>
-        change DirectSum.of (GrPiece F) (m + 1) (mkGr (m + 1) g) ∈ R
-        rcases g with ⟨g, hg⟩
-        -- Induction on closure of commutators [gamma m, ⊤]!
-        have hmem_succ : ∀ y ∈ Subgroup.closure {g : F | ∃ g₁ ∈ gamma F m, ∃ g₂ ∈ (⊤ : Subgroup F), ⁅g₁, g₂⁆ = g},
-            ∀ hy : y ∈ gamma F (m + 1), DirectSum.of (GrPiece F) (m + 1) (mkGr (m + 1) ⟨y, hy⟩) ∈ R := by
-          intro y hy_cl
-          induction hy_cl using Subgroup.closure_induction with
-          | mem y hy =>
-            intro hy'
-            rcases hy with ⟨a, ha, b, _, rfl⟩
-            have h1 : DirectSum.of (GrPiece F) m (mkGr m ⟨a, ha⟩) ∈ R := ih (mkGr m ⟨a, ha⟩)
-            have h2 : DirectSum.of (GrPiece F) 1 (mkGr 1 ⟨b, trivial⟩) ∈ R := hof_deg1 b
-            have hbr := R.lie_mem h1 h2
-            rw [grLie_bracket_of, grPieceBracket_mk] at hbr
-            exact hbr
-          | one =>
-            intro _
-            change DirectSum.of (GrPiece F) (m + 1) (mkGr (m + 1) 1) ∈ R
-            rw [mkGr_one, map_zero]; exact R.zero_mem
-          | mul a b ha hb iha ihb =>
-            intro hab'
-            have ha' : a ∈ gamma F (m + 1) := by rw [gamma_succ m hm1]; exact ha
-            have hb' : b ∈ gamma F (m + 1) := by rw [gamma_succ m hm1]; exact hb
-            have hmul : DirectSum.of (GrPiece F) (m + 1) (mkGr (m + 1) ⟨a * b, hab'⟩) =
-                DirectSum.of (GrPiece F) (m + 1) (mkGr (m + 1) ⟨a, ha'⟩) +
-                DirectSum.of (GrPiece F) (m + 1) (mkGr (m + 1) ⟨b, hb'⟩) := by
-              rw [← map_add]; rfl
-            rw [hmul]; exact R.add_mem (iha ha') (ihb hb')
-          | inv a ha iha =>
-            intro ha_inv'
-            have ha' : a ∈ gamma F (m + 1) := by rw [gamma_succ m hm1]; exact ha
-            have hneg : DirectSum.of (GrPiece F) (m + 1) (mkGr (m + 1) ⟨a⁻¹, ha_inv'⟩) =
-                -(DirectSum.of (GrPiece F) (m + 1) (mkGr (m + 1) ⟨a, ha'⟩)) := by
-              rw [← map_neg]; rfl
-            rw [hneg]; exact R.neg_mem (iha ha')
-        have hg_cl : g ∈ Subgroup.closure {g : F | ∃ g₁ ∈ gamma F m, ∃ g₂ ∈ (⊤ : Subgroup F), ⁅g₁, g₂⁆ = g} := by
-          have := hg; rwa [gamma_succ m hm1] at this
-        exact hmem_succ g hg_cl hg
-  intro y
-  have hy : y ∈ R := by
-    induction y using DirectSum.induction_on with
-    | zero => exact R.zero_mem
-    | of m x => exact hof_mem m x
-    | add y₁ y₂ h₁ h₂ => exact R.add_mem h₁ h₂
-  exact hy
-
 end Part4
-
-namespace Part5
-
-open scoped commutatorElement
-
-private noncomputable local instance (priority := 100) wordAlg5LieRing (n : ℕ) :
-    LieRing (Part3.WordAlg n) := LieRing.ofAssociativeRing
-
-lemma grMagnus_comp_freeLieToGrLie (n : ℕ) :
-    (Part4.grMagnus n).comp (Part4.freeLieToGrLie n) = Part3.evalWord n := by
-  classical
-  apply FreeLieAlgebra.hom_ext
-  intro i
-  change Part4.grMagnus n (Part4.freeLieToGrLie n (FreeLieAlgebra.of ℤ i)) =
-    Part3.evalWord n (FreeLieAlgebra.of ℤ i)
-  have h1 : Part4.freeLieToGrLie n (FreeLieAlgebra.of ℤ i) =
-      DirectSum.of (Part4.GrPiece (FreeGroup (Fin n))) 1
-        (Part4.mkGr 1 ⟨FreeGroup.of i, trivial⟩) :=
-    FreeLieAlgebra.lift_of_apply _ i
-  have h2 : Part3.evalWord n (FreeLieAlgebra.of ℤ i) =
-      MonoidAlgebra.single (FreeMonoid.of i) (1 : ℤ) :=
-    FreeLieAlgebra.lift_of_apply _ i
-  rw [h1, h2]
-  change DirectSum.toAddMonoid (Part4.grMagnusPiece n)
-      (DirectSum.of (Part4.GrPiece (FreeGroup (Fin n))) 1
-        (Part4.mkGr 1 ⟨FreeGroup.of i, trivial⟩)) =
-    MonoidAlgebra.single (FreeMonoid.of i) (1 : ℤ)
-  rw [DirectSum.toAddMonoid_of, Part4.grMagnusPiece_mk le_rfl]
-  apply MonoidAlgebra.ext; ext x
-  rw [← FreeMonoid.toList.symm_apply_apply x, Part4.grMagnusRaw_coeff le_rfl]
-  rw [MonoidAlgebra.coeff_single, Finsupp.single_apply]
-  by_cases hx : FreeMonoid.of i = FreeMonoid.toList.symm (FreeMonoid.toList x)
-  · have hlist : FreeMonoid.toList x = [i] := by
-      have h := congr_arg FreeMonoid.toList hx
-      simpa using h.symm
-    have hlen : (FreeMonoid.toList x).length = 1 := by simp [hlist]
-    rw [dif_pos hlen, if_pos hx]
-    have hval : (Part4.TruncAlg.magnus n 1 (FreeGroup.of i) : Part4.TruncAlg n 1) =
-        1 + Part4.TruncAlg.gen i := by
-      simp [Part4.TruncAlg.magnus, Part4.TruncAlg.unitOfAug]
-    rw [hval, add_sub_cancel_left]
-    change (if FreeMonoid.toList x = [i] then (1 : ℤ) else 0) = 1
-    rw [if_pos hlist]
-  · rw [if_neg hx]
-    split_ifs with hlen
-    · have hval : (Part4.TruncAlg.magnus n 1 (FreeGroup.of i) : Part4.TruncAlg n 1) =
-          1 + Part4.TruncAlg.gen i := by
-        simp [Part4.TruncAlg.magnus, Part4.TruncAlg.unitOfAug]
-      rw [hval, add_sub_cancel_left]
-      change (if FreeMonoid.toList x = [i] then (1 : ℤ) else 0) = 0
-      rw [if_neg]
-      intro hlist
-      apply hx
-      apply FreeMonoid.toList.injective
-      simp [hlist]
-    · rfl
-
-theorem grMagnus_injective (n : ℕ) : Function.Injective (Part4.grMagnus n) := by
-  intro x y hxy
-  obtain ⟨a, rfl⟩ := Part4.freeLieToGrLie_surjective n x
-  obtain ⟨b, rfl⟩ := Part4.freeLieToGrLie_surjective n y
-  have h1 : Part3.evalWord n a = Part3.evalWord n b := by
-    rw [← grMagnus_comp_freeLieToGrLie n]; exact hxy
-  rw [Part3.evalWord_injective n h1]
-
-lemma grMagnusRaw_eq_zero_iff {n m : ℕ} (hm : 1 ≤ m) {g : FreeGroup (Fin n)}
-    (hg : g ∈ Part4.gamma (FreeGroup (Fin n)) m) :
-    Part4.grMagnusRaw n m g = 0 ↔ g ∈ Part4.gamma (FreeGroup (Fin n)) (m + 1) := by
-  constructor
-  · intro h0
-    have hgm : Part4.grMagnus n (DirectSum.of (Part4.GrPiece (FreeGroup (Fin n))) m
-        (Part4.mkGr m ⟨g, hg⟩)) = Part4.grMagnus n 0 := by
-      rw [map_zero]
-      change DirectSum.toAddMonoid (Part4.grMagnusPiece n)
-        (DirectSum.of (Part4.GrPiece (FreeGroup (Fin n))) m (Part4.mkGr m ⟨g, hg⟩)) = 0
-      rw [DirectSum.toAddMonoid_of, Part4.grMagnusPiece_mk hm]
-      exact h0
-    have hof0 := grMagnus_injective n hgm
-    have hmk0 : Part4.mkGr m ⟨g, hg⟩ = 0 :=
-      DirectSum.of_injective m (by simpa [map_zero] using hof0)
-    rw [← Part4.mkGr_one, Part4.mkGr_eq_iff] at hmk0
-    simpa [Subgroup.inv_mem_iff] using hmk0
-  · intro hmem
-    have hmk0 : Part4.mkGr m ⟨g, hg⟩ = 0 := by
-      rw [← Part4.mkGr_one, Part4.mkGr_eq_iff]
-      simpa [Subgroup.inv_mem_iff] using hmem
-    rw [← Part4.grMagnusPiece_mk hm ⟨g, hg⟩, hmk0, map_zero]
-
-end Part5
 end OMA.P_mo_90076
-
-namespace OMA.Mo288986
-
-open OMA.P_mo_90076
-
-theorem magnus_ker_eq_lowerCentralSeries (r k : ℕ) :
-    (Part4.TruncAlg.magnus r k).ker = (⊤ : Subgroup (FreeGroup (Fin r))).lowerCentralSeries k := by
-  ext g
-  rw [MonoidHom.mem_ker]
-  change Part4.TruncAlg.magnus r k g = 1 ↔ g ∈ Part4.gamma (FreeGroup (Fin r)) (k + 1)
-  constructor
-  · intro h
-    suffices aux : ∀ m ≤ k + 1, g ∈ Part4.gamma (FreeGroup (Fin r)) m from aux _ le_rfl
-    intro m
-    induction m with
-    | zero => simp [Part4.gamma]
-    | succ m ih =>
-      intro hmk
-      by_cases hm : m = 0
-      · simp [hm, Part4.gamma]
-      have hpos : 1 ≤ m := by omega
-      have hg := ih (by omega)
-      apply (Part5.grMagnusRaw_eq_zero_iff hpos hg).mp
-      ext a
-      generalize hw : FreeMonoid.toList a = w
-      have ha : FreeMonoid.toList.symm w = a := by rw [← hw, Equiv.symm_apply_apply]
-      rw [← ha, Part4.grMagnusRaw_coeff hpos]
-      split_ifs with hlen
-      · rw [Part4.TruncAlg.sub_apply, Part4.TruncAlg.magnus_restrict (show m ≤ k by omega), h]
-        simp [Part4.TruncAlg.one_apply]
-      · simp
-  · intro hg
-    apply Units.ext
-    apply Part4.TruncAlg.ext
-    intro w
-    have hw := Part4.magnus_gamma_inIdealPow r k (k + 1) (by omega) g hg w (by omega)
-    simpa [Part4.TruncAlg.sub_apply, sub_eq_zero] using hw
-end OMA.Mo288986
 
 open CategoryTheory HomologicalComplex
 
@@ -3389,9 +1525,10 @@ noncomputable def certificateBoundary : C5 →ₗ[ℤ] C4 :=
 noncomputable def multipleChain : C5 := vec (rawW.map fun j => (j, 1))
 noncomputable def torsionChain : C4 := vec rawZ
 
-private def rawDetector := detector.map Fin.val
+-- Bit i of the detector marks row i in degree four.
+private def detectorBits : ℕ := 0x400102000000000042000004002104800000000080004000000002000000080000000000402000000000000100000000000001081000000021010000000080000000000000000000000800000000000000000000000000000000000
 
-private def rawWeight (i : ℕ) : ℤ := if rawDetector.contains (i % 1001) then 1 else 0
+private def rawWeight (i : ℕ) : ℤ := bif detectorBits.testBit (i % 1001) then 1 else 0
 
 private def weight (i : Fin 1001) : ZMod 2 := (rawWeight i.val : ZMod 2)
 
@@ -3710,46 +1847,46 @@ private def wordSplits : List (List (ℕ × ℕ)) :=
 
 private def wordSplitTable : List (List (ℕ × ℕ)) :=
   [
-    [(0, 0)],
-    [(0, 1), (1, 0)],
-    [(0, 2), (2, 0)],
-    [(0, 3), (3, 0)],
-    [(0, 4), (1, 1), (4, 0)],
-    [(0, 5), (1, 2), (5, 0)],
-    [(0, 6), (1, 3), (6, 0)],
-    [(0, 7), (2, 1), (7, 0)],
-    [(0, 8), (2, 2), (8, 0)],
-    [(0, 9), (2, 3), (9, 0)],
-    [(0, 10), (3, 1), (10, 0)],
-    [(0, 11), (3, 2), (11, 0)],
-    [(0, 12), (3, 3), (12, 0)],
-    [(0, 13), (1, 4), (4, 1), (13, 0)],
-    [(0, 14), (1, 5), (4, 2), (14, 0)],
-    [(0, 15), (1, 6), (4, 3), (15, 0)],
-    [(0, 16), (1, 7), (5, 1), (16, 0)],
-    [(0, 17), (1, 8), (5, 2), (17, 0)],
-    [(0, 18), (1, 9), (5, 3), (18, 0)],
-    [(0, 19), (1, 10), (6, 1), (19, 0)],
-    [(0, 20), (1, 11), (6, 2), (20, 0)],
-    [(0, 21), (1, 12), (6, 3), (21, 0)],
-    [(0, 22), (2, 4), (7, 1), (22, 0)],
-    [(0, 23), (2, 5), (7, 2), (23, 0)],
-    [(0, 24), (2, 6), (7, 3), (24, 0)],
-    [(0, 25), (2, 7), (8, 1), (25, 0)],
-    [(0, 26), (2, 8), (8, 2), (26, 0)],
-    [(0, 27), (2, 9), (8, 3), (27, 0)],
-    [(0, 28), (2, 10), (9, 1), (28, 0)],
-    [(0, 29), (2, 11), (9, 2), (29, 0)],
-    [(0, 30), (2, 12), (9, 3), (30, 0)],
-    [(0, 31), (3, 4), (10, 1), (31, 0)],
-    [(0, 32), (3, 5), (10, 2), (32, 0)],
-    [(0, 33), (3, 6), (10, 3), (33, 0)],
-    [(0, 34), (3, 7), (11, 1), (34, 0)],
-    [(0, 35), (3, 8), (11, 2), (35, 0)],
-    [(0, 36), (3, 9), (11, 3), (36, 0)],
-    [(0, 37), (3, 10), (12, 1), (37, 0)],
-    [(0, 38), (3, 11), (12, 2), (38, 0)],
-    [(0, 39), (3, 12), (12, 3), (39, 0)]
+    [(0,0)],
+    [(0,1), (1,0)],
+    [(0,2), (2,0)],
+    [(0,3), (3,0)],
+    [(0,4), (1,1), (4,0)],
+    [(0,5), (1,2), (5,0)],
+    [(0,6), (1,3), (6,0)],
+    [(0,7), (2,1), (7,0)],
+    [(0,8), (2,2), (8,0)],
+    [(0,9), (2,3), (9,0)],
+    [(0,10), (3,1), (10,0)],
+    [(0,11), (3,2), (11,0)],
+    [(0,12), (3,3), (12,0)],
+    [(0,13), (1,4), (4,1), (13,0)],
+    [(0,14), (1,5), (4,2), (14,0)],
+    [(0,15), (1,6), (4,3), (15,0)],
+    [(0,16), (1,7), (5,1), (16,0)],
+    [(0,17), (1,8), (5,2), (17,0)],
+    [(0,18), (1,9), (5,3), (18,0)],
+    [(0,19), (1,10), (6,1), (19,0)],
+    [(0,20), (1,11), (6,2), (20,0)],
+    [(0,21), (1,12), (6,3), (21,0)],
+    [(0,22), (2,4), (7,1), (22,0)],
+    [(0,23), (2,5), (7,2), (23,0)],
+    [(0,24), (2,6), (7,3), (24,0)],
+    [(0,25), (2,7), (8,1), (25,0)],
+    [(0,26), (2,8), (8,2), (26,0)],
+    [(0,27), (2,9), (8,3), (27,0)],
+    [(0,28), (2,10), (9,1), (28,0)],
+    [(0,29), (2,11), (9,2), (29,0)],
+    [(0,30), (2,12), (9,3), (30,0)],
+    [(0,31), (3,4), (10,1), (31,0)],
+    [(0,32), (3,5), (10,2), (32,0)],
+    [(0,33), (3,6), (10,3), (33,0)],
+    [(0,34), (3,7), (11,1), (34,0)],
+    [(0,35), (3,8), (11,2), (35,0)],
+    [(0,36), (3,9), (11,3), (36,0)],
+    [(0,37), (3,10), (12,1), (37,0)],
+    [(0,38), (3,11), (12,2), (38,0)],
+    [(0,39), (3,12), (12,3), (39,0)]
   ]
 
 private theorem wordSplitTable_eq : wordSplitTable = wordSplits := by decide +kernel
@@ -3848,19 +1985,17 @@ open scoped commutatorElement
 
 def freeNilpotentMagnus (r d : ℕ) :
     FreeNilpotent r d →* (TruncAlg r d)ˣ :=
-  QuotientGroup.lift _ (TruncAlg.magnus r d) (magnus_ker_eq_lowerCentralSeries r d).symm.le
+  QuotientGroup.lift _ (TruncAlg.magnus r d) (by
+    intro g hg
+    change TruncAlg.magnus r d g = 1
+    apply Units.ext
+    apply TruncAlg.ext
+    intro w
+    have hw := magnus_gamma_inIdealPow r d (d + 1) (by omega) g hg w (by omega)
+    simpa [TruncAlg.sub_apply, sub_eq_zero] using hw)
 
 @[simp] theorem freeNilpotentMagnus_mk (r d : ℕ) (g : FreeGroup (Fin r)) :
     freeNilpotentMagnus r d (freeNilpotentMk r d g) = TruncAlg.magnus r d g := rfl
-
-theorem freeNilpotentMagnus_injective (r d : ℕ) : Function.Injective (freeNilpotentMagnus r d) := by
-  apply (MonoidHom.ker_eq_bot_iff _).mp
-  refine le_antisymm ?_ bot_le
-  intro q hq
-  obtain ⟨g, rfl⟩ := QuotientGroup.mk'_surjective _ q
-  change TruncAlg.magnus r d g = 1 at hq
-  exact (QuotientGroup.eq_one_iff g).mpr ((magnus_ker_eq_lowerCentralSeries r d) ▸ hq :
-    g ∈ (⊤ : Subgroup (FreeGroup (Fin r))).lowerCentralSeries d)
 
 theorem freeNilpotentMagnus_projection {r a b : ℕ} (h : a ≤ b) (g : FreeNilpotent r b) :
     freeNilpotentMagnus r a (freeNilpotentProjection r h g) =
@@ -3949,18 +2084,6 @@ theorem evalPcWord_project {a b : ℕ} (h : a ≤ b) (w : PcWord) :
     simp only [evalPcWord, List.map_cons, List.prod_cons] at ih ⊢
     rw [map_mul, map_zpow, freeNilpotentProjection_n3Generator, ih]
 
-theorem eq_of_unitTable_eq {u v : FreeNilpotent 3 3}
-    (h : (unitTable (freeNilpotentMagnus 3 3 u)).val =
-      (unitTable (freeNilpotentMagnus 3 3 v)).val) : u = v :=
-  freeNilpotentMagnus_injective _ _ (Units.ext (truncCoeffs_injective h))
-
-theorem pcCommutator_missing :
-    pcCommutator (freeNilpotentN3Generator 3 3) (freeNilpotentN3Generator 3 2) =
-      freeNilpotentN3Generator 3 9 * (freeNilpotentN3Generator 3 11)⁻¹ := by
-  apply eq_of_unitTable_eq
-  simp only [map_pcCommutator, unitTable_pcCommutator, map_mul, map_inv,
-    unitTable_mul, unitTable_inv, unitTable_n3Generator]
-  decide +kernel
 end OMA.Mo288986
 
 namespace OMA.Mo288986
@@ -4045,6 +2168,42 @@ private theorem pcCommutator_basic_mem {d : ℕ} (H : Subgroup (FreeNilpotent 3 
     | exact inv _ _ (h 1)
     | exact inv _ _ (h 2)
     | simp [pcCommutator]
+
+private theorem pcHallWitt {G : Type*} [Group G]
+    (hc : ∀ u ∈ commutator G, ∀ v, ⁅u, v⁆ ∈ Subgroup.center G) (x y z : G) :
+    pcCommutator (pcCommutator y x) z =
+      pcCommutator (pcCommutator z x) y * (pcCommutator (pcCommutator z y) x)⁻¹ := by
+  have hmul {u : G} (hu : u ∈ commutator G) (a b : G) : ⁅u, a * b⁆ = ⁅u, a⁆ * ⁅u, b⁆ := by
+    rw [commutatorElement_mul_right_eq_mul_conj, mul_assoc ⁅u, a⁆,
+      Subgroup.mem_center_iff.mp (hc u hu b) a]
+    simp [mul_assoc]
+  have hconj {u : G} (hu : u ∈ commutator G) (a b : G) : ⁅u, a * b * a⁻¹⁆ = ⁅u, b⁆ := by
+    have hh : ⁅u, a⁆ * ⁅u, a⁻¹⁆ = 1 := by rw [← hmul hu, mul_inv_cancel, commutatorElement_one_right]
+    rw [hmul hu, hmul hu, Subgroup.mem_center_iff.mp (hc u hu b) ⁅u, a⁆, mul_assoc, hh, mul_one]
+  have hinv {u : G} (hu : u ∈ commutator G) (a : G) : ⁅u⁻¹, a⁆ = ⁅u, a⁆⁻¹ := by
+    rw [commutatorElement_inv_left, ← commutatorElement_inv]
+    have hv := (Subgroup.center G).inv_mem (hc u hu a)
+    rw [Subgroup.mem_center_iff.mp hv u⁻¹, mul_assoc, inv_mul_cancel, mul_one]
+  have hmem (a b : G) : ⁅a, b⁆ ∈ commutator G :=
+    Subgroup.commutator_mem_commutator (show a ∈ (⊤ : Subgroup G) by trivial) (show b ∈ (⊤ : Subgroup G) by trivial)
+  have h := commutatorElement_commutatorElement_conj_mul y⁻¹ x⁻¹ z⁻¹
+  rw [hconj (hmem y⁻¹ x⁻¹), hconj (hmem x⁻¹ z⁻¹), hconj (hmem z⁻¹ y⁻¹),
+    ← commutatorElement_inv z⁻¹ x⁻¹, hinv (hmem z⁻¹ x⁻¹)] at h
+  simp only [pcCommutator, hinv (hmem y⁻¹ x⁻¹), hinv (hmem z⁻¹ x⁻¹), hinv (hmem z⁻¹ y⁻¹), inv_inv]
+  calc
+    ⁅⁅y⁻¹, x⁻¹⁆, z⁻¹⁆⁻¹ = ⁅⁅y⁻¹, x⁻¹⁆, z⁻¹⁆⁻¹ * 1 := by rw [mul_one]
+    _ = _ := by rw [← h]; group
+
+private theorem pcCommutator_missing :
+    pcCommutator (freeNilpotentN3Generator 3 3) (freeNilpotentN3Generator 3 2) =
+      freeNilpotentN3Generator 3 9 * (freeNilpotentN3Generator 3 11)⁻¹ := by
+  change pcCommutator (comm 3 0) (basic 3 2) = triple 3 3 * (triple 3 5)⁻¹
+  apply pcHallWitt (x := basic 3 0) (y := basic 3 1) (z := basic 3 2)
+  intro a ha b
+  apply freeNilpotentProjection_ker_central 3 2
+  rw [freeNilpotentProjection_ker]
+  change ⁅a, b⁆ ∈ ⁅commutator (FreeNilpotent 3 3), (⊤ : Subgroup (FreeNilpotent 3 3))⁆
+  exact Subgroup.commutator_mem_commutator ha (show b ∈ (⊤ : Subgroup _) by trivial)
 
 private theorem triple_basic_mem (H : Subgroup (FreeNilpotent 3 3))
     (h : ∀ i, triple 3 i ∈ H) (i j : Fin 3) :
@@ -4148,34 +2307,34 @@ namespace OMA.Mo288986
 
 def pcTableLiteral (i : Fin 14) : UnitTable :=
   ![
-    ⟨[1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-     [1, -1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩,
-    ⟨[1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-     [1, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩,
-    ⟨[1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-     [1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1]⟩,
-    ⟨[1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-     [1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩,
-    ⟨[1, 0, 0, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0],
-     [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0]⟩,
-    ⟨[1, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0, 0, 0, 1, 0, -1, 0],
-     [1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0]⟩,
-    ⟨[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, -2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 2, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩,
-    ⟨[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 2, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]⟩,
-    ⟨[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, -2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
-     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0]⟩,
-    ⟨[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
-     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0]⟩,
-    ⟨[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, -1, 0, 0],
-     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -2, 0, 0, 0, 1, 0, 0]⟩,
-    ⟨[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
-     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0]⟩,
-    ⟨[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, -2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0],
-     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 2, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0]⟩,
-    ⟨[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 2, 0, -1, 0],
-     [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -2, 0, 1, 0]⟩
+    ⟨[1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+     [1,-1,0,0,1,0,0,0,0,0,0,0,0,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]⟩,
+    ⟨[1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+     [1,0,-1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,0,0,0,0,0,0,0,0,0,0,0,0]⟩,
+    ⟨[1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+     [1,0,0,-1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1]⟩,
+    ⟨[1,0,0,0,0,-1,0,1,0,0,0,0,0,0,1,0,-1,0,0,0,0,0,0,1,0,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+     [1,0,0,0,0,1,0,-1,0,0,0,0,0,0,-1,0,1,0,0,0,0,0,0,-1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0]⟩,
+    ⟨[1,0,0,0,0,0,-1,0,0,0,1,0,0,0,0,1,0,0,0,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,-1,0,0],
+     [1,0,0,0,0,0,1,0,0,0,-1,0,0,0,0,-1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,0,0,1,0,0]⟩,
+    ⟨[1,0,0,0,0,0,0,0,0,-1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,-1,0,0,0,0,0,0,1,0,-1,0],
+     [1,0,0,0,0,0,0,0,0,1,0,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,1,0,0,0,0,0,0,-1,0,1,0]⟩,
+    ⟨[1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,-2,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+     [1,0,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,2,0,0,0,0,0,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]⟩,
+    ⟨[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,0,0,0,0,2,0,-1,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+     [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,-2,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0]⟩,
+    ⟨[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,-2,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0],
+     [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,-1,0,0,0,0,0,0,0,0]⟩,
+    ⟨[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,0,0,1,0,0,0,-1,0,0,0,1,0,0,0,0,0,0,0],
+     [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,-1,0,0,0,1,0,0,0,-1,0,0,0,0,0,0,0]⟩,
+    ⟨[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,0,0,0,0,0,0,0,0,0,0,2,0,0,0,-1,0,0],
+     [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,-2,0,0,0,1,0,0]⟩,
+    ⟨[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,-1,0,0,0,0,0,0,0,-1,0,0,0,0,0,1,0,0,0,0,0],
+     [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,1,0,0,0,0,0,0,0,1,0,0,0,0,0,-1,0,0,0,0,0]⟩,
+    ⟨[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,-2,0,0,0,0,0,1,0,0,0,0],
+     [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,2,0,0,0,0,0,-1,0,0,0,0]⟩,
+    ⟨[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,-1,0,0,0,0,0,2,0,-1,0],
+     [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,-2,0,1,0]⟩
   ] i
 
 private theorem unitTable_ext {s t : UnitTable} (hv : s.val = t.val) (hi : s.inv = t.inv) :
@@ -4311,7 +2470,8 @@ private theorem basisEquiv_exists {G : Type*} [CommGroup G] {n : ℕ} (g : Fin n
     (hg : Subgroup.closure (Set.range g) = ⊤)
     (c : G →* Multiplicative (Fin n → ℤ))
     (hc : ∀ i, c (g i) = Multiplicative.ofAdd (Pi.single i (1 : ℤ))) :
-    ∃ e : Multiplicative (Fin n → ℤ) ≃* G, ∀ i, e (Multiplicative.ofAdd (Pi.single i (1 : ℤ))) = g i := by
+    Function.Injective c ∧ ∃ e : Multiplicative (Fin n → ℤ) ≃* G,
+      ∀ i, e (Multiplicative.ofAdd (Pi.single i (1 : ℤ))) = g i := by
   let ab : FreeAbelianGroup (Fin n) ≃+ (Fin n → ℤ) :=
     (FreeAbelianGroup.equivFinsupp (Fin n)).trans
       (Finsupp.linearEquivFunOnFinite ℤ ℤ (Fin n)).toAddEquiv
@@ -4347,9 +2507,16 @@ private theorem basisEquiv_exists {G : Type*} [CommGroup G] {n : ℕ} (g : Fin n
     exact hh
   let em : Multiplicative (Fin n → ℤ) ≃* Multiplicative (FreeAbelianGroup (Fin n)) :=
     { toEquiv := ab.symm.toEquiv, map_mul' := ab.symm.map_add }
-  refine ⟨em.trans (MulEquiv.ofBijective fm ⟨hi, hs⟩), fun i => ?_⟩
-  change fm (Multiplicative.ofAdd (ab.symm (Pi.single i (1 : ℤ)))) = g i
-  rw [← hab, AddEquiv.symm_apply_apply, hfm]
+  refine ⟨?_, em.trans (MulEquiv.ofBijective fm ⟨hi, hs⟩), fun i => ?_⟩
+  · intro x y h
+    obtain ⟨a, rfl⟩ := hs x
+    obtain ⟨b, rfl⟩ := hs y
+    have hh := congrArg Multiplicative.toAdd h
+    change (c.comp fm).toAdditive a.toAdd = (c.comp fm).toAdditive b.toAdd at hh
+    rw [hl] at hh
+    exact congrArg fm (ab.injective hh)
+  · change fm (Multiplicative.ofAdd (ab.symm (Pi.single i (1 : ℤ)))) = g i
+    rw [← hab, AddEquiv.symm_apply_apply, hfm]
 
 private abbrev centralCommGroup {G : Type*} [Group G] (K : Subgroup G) (h : K ≤ Subgroup.center G) :
     CommGroup K :=
@@ -4360,13 +2527,13 @@ private theorem kernel21Lattice_exists :
     ∃ e : Multiplicative (Fin 3 → ℤ) ≃* kernel21,
       ∀ i, e (Multiplicative.ofAdd (Pi.single i (1 : ℤ))) = kernel21Generator i := by
   let : CommGroup kernel21 := centralCommGroup _ (freeNilpotentProjection_ker_central 3 1)
-  exact basisEquiv_exists kernel21Generator kernel21_generators_closure coordinate21 coordinate21_generator
+  exact (basisEquiv_exists kernel21Generator kernel21_generators_closure coordinate21 coordinate21_generator).2
 
 private theorem kernel32Lattice_exists :
     ∃ e : Multiplicative (Fin 8 → ℤ) ≃* kernel32,
       ∀ i, e (Multiplicative.ofAdd (Pi.single i (1 : ℤ))) = kernel32Generator i := by
   let : CommGroup kernel32 := centralCommGroup _ (freeNilpotentProjection_ker_central 3 2)
-  exact basisEquiv_exists kernel32Generator kernel32_generators_closure coordinate32 coordinate32_generator
+  exact (basisEquiv_exists kernel32Generator kernel32_generators_closure coordinate32 coordinate32_generator).2
 
 noncomputable def kernel21Lattice : Multiplicative (Fin 3 → ℤ) ≃* kernel21 :=
   Classical.choose kernel21Lattice_exists
@@ -4381,6 +2548,106 @@ noncomputable def kernel32Lattice : Multiplicative (Fin 8 → ℤ) ≃* kernel32
 @[simp] theorem kernel32Lattice_generator (i : Fin 8) :
     kernel32Lattice (Multiplicative.ofAdd (Pi.single i (1 : ℤ))) = kernel32Generator i :=
   Classical.choose_spec kernel32Lattice_exists i
+private theorem magnus_aug_quotient (d : ℕ) (g : FreeNilpotent 3 d) :
+    TruncAlg.InIdealPow 1 (((freeNilpotentMagnus 3 d g : (TruncAlg 3 d)ˣ) : TruncAlg 3 d) - 1) := by
+  obtain ⟨g, rfl⟩ := QuotientGroup.mk'_surjective _ g
+  exact TruncAlg.magnus_aug 3 d g
+
+private def degreeOneMagnus : FreeNilpotent 3 1 →* Multiplicative (Fin 3 → ℤ) where
+  toFun g := Multiplicative.ofAdd fun i =>
+    ((freeNilpotentMagnus 3 1 g : TruncAlg 3 1) - 1) ⟨[i], by simp⟩
+  map_one' := by
+    apply Multiplicative.toAdd.injective
+    funext i
+    change ((freeNilpotentMagnus 3 1 1 : TruncAlg 3 1) - 1) ⟨[i], by simp⟩ = 0
+    simp
+  map_mul' g h := by
+    apply Multiplicative.toAdd.injective
+    funext i
+    change ((freeNilpotentMagnus 3 1 (g * h) : TruncAlg 3 1) - 1) ⟨[i], by simp⟩ = _
+    rw [map_mul]
+    exact (TruncAlg.mul_sub_one_lead le_rfl (magnus_aug_quotient 1 g)
+      (magnus_aug_quotient 1 h)).2 ⟨[i], by simp⟩ (by simp)
+
+private theorem degreeOneMagnus_eq (g : FreeNilpotent 3 1) : degreeOneMagnus g = freeNilpotentOneEquiv 3 g := by
+  have h : degreeOneMagnus.comp (freeNilpotentMk 3 1) =
+      (freeNilpotentOneEquiv 3).toMonoidHom.comp (freeNilpotentMk 3 1) := by
+    apply FreeGroup.ext_hom
+    intro i
+    simp only [MonoidHom.comp_apply, MulEquiv.coe_toMonoidHom, freeNilpotentOneEquiv_generator]
+    apply Multiplicative.toAdd.injective
+    funext j
+    change ((freeNilpotentMagnus 3 1 (freeNilpotentMk 3 1 (FreeGroup.of i)) : TruncAlg 3 1) - 1)
+        ⟨[j], by simp⟩ = Pi.single (M := fun _ : Fin 3 => ℤ) i 1 j
+    rw [freeNilpotentMagnus_mk, TruncAlg.magnus, FreeGroup.lift_apply_of]
+    change ((1 + TruncAlg.gen i : TruncAlg 3 1) - 1) ⟨[j], by simp⟩ = _
+    rw [add_comm 1, add_sub_cancel_right]
+    change (if [j] = [i] then (1 : ℤ) else 0) = _
+    simp only [List.cons.injEq, and_true]
+    by_cases hji : j = i
+    · subst j; simp
+    · simp [hji, Pi.single_eq_of_ne]
+  obtain ⟨g, rfl⟩ := QuotientGroup.mk'_surjective _ g
+  exact DFunLike.congr_fun h g
+
+private theorem magnusInjective31 : Function.Injective (freeNilpotentMagnus 3 1) := by
+  intro x y h
+  apply (freeNilpotentOneEquiv 3).injective
+  rw [← degreeOneMagnus_eq, ← degreeOneMagnus_eq]
+  apply Multiplicative.toAdd.injective
+  funext i
+  change ((freeNilpotentMagnus 3 1 x : TruncAlg 3 1) - 1) ⟨[i], by simp⟩ =
+    ((freeNilpotentMagnus 3 1 y : TruncAlg 3 1) - 1) ⟨[i], by simp⟩
+  rw [h]
+
+private theorem magnus_injective_step (k : ℕ)
+    (c : (freeNilpotentProjection 3 (Nat.le_succ k)).ker →* Multiplicative (Fin m → ℤ))
+    (hc : Function.Injective c)
+    (hcoord : ∀ g, freeNilpotentMagnus 3 (k + 1) g.val = 1 → c g = 1)
+    (hprev : Function.Injective (freeNilpotentMagnus 3 k)) :
+    Function.Injective (freeNilpotentMagnus 3 (k + 1)) := by
+  apply (MonoidHom.ker_eq_bot_iff _).mp
+  refine le_antisymm ?_ bot_le
+  intro g hg
+  change freeNilpotentMagnus 3 (k + 1) g = 1 at hg
+  have hp : freeNilpotentProjection 3 (Nat.le_succ k) g = 1 := by
+    apply hprev
+    rw [freeNilpotentMagnus_projection, hg, map_one, map_one]
+  have h := hc ((hcoord ⟨g,hp⟩ hg).trans (map_one c).symm)
+  exact (Subgroup.mem_bot).mpr (congrArg Subtype.val h)
+
+private theorem coefficients_eq_one {k m : ℕ} (w : Fin m → {w : List (Fin 3) // w.length = k + 1})
+    (g : (freeNilpotentProjection 3 (Nat.le_succ k)).ker)
+    (hg : freeNilpotentMagnus 3 (k + 1) g.val = 1) : coefficients k w g = 1 := by
+  apply Multiplicative.toAdd.injective
+  funext i
+  rw [coefficients_apply, hg]
+  change (1 : TruncAlg 3 (k + 1)) ⟨(w i).val, le_of_eq (w i).property⟩ = 0
+  rw [TruncAlg.one_apply, if_neg]
+  intro h
+  have hw := (w i).property
+  rw [h] at hw
+  simp at hw
+
+private theorem magnusInjective32 : Function.Injective (freeNilpotentMagnus 3 2) := by
+  let : CommGroup kernel21 := centralCommGroup _ (freeNilpotentProjection_ker_central 3 1)
+  have hc := (basisEquiv_exists kernel21Generator kernel21_generators_closure coordinate21 coordinate21_generator).1
+  refine magnus_injective_step 1 coordinate21 hc (fun g hg => ?_) magnusInjective31
+  unfold coordinate21
+  rw [MonoidHom.comp_apply, coefficients_eq_one _ g hg, map_one]
+
+private theorem magnusInjective33 : Function.Injective (freeNilpotentMagnus 3 3) := by
+  let : CommGroup kernel32 := centralCommGroup _ (freeNilpotentProjection_ker_central 3 2)
+  have hc := (basisEquiv_exists kernel32Generator kernel32_generators_closure coordinate32 coordinate32_generator).1
+  refine magnus_injective_step 2 coordinate32 hc (fun g hg => ?_) magnusInjective32
+  unfold coordinate32
+  rw [MonoidHom.comp_apply, coefficients_eq_one _ g hg, map_one]
+
+theorem eq_of_unitTable_eq {u v : FreeNilpotent 3 3}
+    (h : (unitTable (freeNilpotentMagnus 3 3 u)).val =
+      (unitTable (freeNilpotentMagnus 3 3 v)).val) : u = v :=
+  magnusInjective33 (Units.ext (truncCoeffs_injective h))
+
 end OMA.Mo288986
 
 namespace OMA.Mo288986
@@ -5881,6 +4148,143 @@ theorem checkWordProductFast_eq (bits : List (List ℕ)) (n i j a b : ℕ) :
     checkWordProductFast bits n i j a b = checkWordProduct bits n i j a b := by
   simp only [checkWordProductFast, checkWordProduct, tableMul, List.map_take, packedTableAt_eq]
 
+-- Each block is the list of coefficients of words of one length, in lexicographic order.
+-- The stride spaces the digits so integer multiplication implements concatenation.
+private def digitCode (c : ℕ → ℤ) (start len stride : ℕ) : ℤ :=
+  (List.range' start len).foldr (fun i acc => c i + Int.ofNat (1 <<< (18 * stride)) * acc) 0
+
+private def productCode (x y : ℕ → ℤ) : ℤ × ℤ × ℤ × ℤ :=
+  let x₀ := x 0
+  let y₀ := y 0
+  let y₁ := digitCode y 1 3 1
+  let y₂ := digitCode y 4 9 1
+  (x₀ * y₀,
+   x₀ * y₁ + digitCode x 1 3 1 * y₀,
+   x₀ * y₂ + digitCode x 1 3 3 * y₁ + digitCode x 4 9 1 * y₀,
+   x₀ * digitCode y 13 27 1 + digitCode x 1 3 9 * y₂ +
+     digitCode x 4 9 3 * y₁ + digitCode x 13 27 1 * y₀)
+
+private def checkPackedProduct (bits : List (List ℕ)) (i j a b : ℕ) : Bool :=
+  let c (k : ℕ) := packedTableAt (tableBlock 17 bits (k % 512))
+  productCode (c i) (c j) == productCode (c a) (c b)
+
+private def productCoeffs (x y : ℕ → ℤ) : List ℤ :=
+  wordSplitTable.map fun s => (s.map fun (p, q) => x p * y q).sum
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+private theorem productCode_eq (x y : ℕ → ℤ) :
+    productCode x y =
+      (let v (i : ℕ) := ((productCoeffs x y)[i]?).getD 0
+       (v 0, digitCode v 1 3 1, digitCode v 4 9 1, digitCode v 13 27 1)) := by
+  refine Prod.ext ?_ (Prod.ext ?_ (Prod.ext ?_ ?_))
+  all_goals
+    simp only [productCode, digitCode, productCoeffs, wordSplitTable,
+      List.range'_succ, List.range'_zero, List.foldr_cons, List.foldr_nil,
+      List.map_cons, List.map_nil, List.getElem?_cons, Option.getD_some,
+      List.sum_cons, List.sum_nil, Nat.reduceAdd, Nat.reduceMul, Nat.reduceSub,
+      Nat.reduceEqDiff, Nat.reduceShiftLeft, if_true, if_false]
+    ring
+
+private theorem packedTableAt_bound (data i : ℕ) : (packedTableAt data i).natAbs ≤ 128 := by
+  unfold packedTableAt packedSignedDigit
+  split
+  · have hw : (data &&& 7) + 1 ≤ 8 := by have := Nat.and_le_right (n := data) (m := 7); omega
+    have hm : (1 <<< ((data &&& 7) + 1)) ≤ 256 := by
+      rw [Nat.shiftLeft_eq, one_mul]
+      exact Nat.pow_le_pow_right (by decide) hw
+    have hx := Nat.and_le_right (n := (data >>> 3) >>> (((data &&& 7) + 1) * i))
+      (m := (1 <<< ((data &&& 7) + 1)) - 1)
+    dsimp only
+    split <;> simp only [Int.natAbs_ofNat', Int.natAbs_natCast, Int.natAbs_neg] <;> omega
+  · decide
+
+private theorem sumAbs_le {bound : ℕ} (xs : List ℤ) (h : ∀ x ∈ xs, x.natAbs ≤ bound) :
+    xs.sum.natAbs ≤ xs.length * bound := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.sum_cons, List.length_cons, Nat.add_mul, one_mul]
+    have hx := h x List.mem_cons_self
+    have ht := ih (fun t ht => h t (List.mem_cons_of_mem _ ht))
+    exact (Int.natAbs_add_le _ _).trans (by omega)
+
+private theorem productCoeffs_bound (x y i : ℕ) :
+    (((productCoeffs (packedTableAt x) (packedTableAt y))[i]?).getD 0).natAbs ≤ 65536 := by
+  unfold productCoeffs
+  rw [List.getElem?_map]
+  cases h : wordSplitTable[i]? with
+  | none => simp
+  | some s =>
+    change ((s.map fun (p, q) => packedTableAt x p * packedTableAt y q).sum).natAbs ≤ 65536
+    have hmem := List.mem_of_getElem? h
+    have hlen := List.all_eq_true.mp
+      (show wordSplitTable.all (fun a => decide (a.length ≤ 4)) = true by decide +kernel) s hmem
+    have hlen : s.length ≤ 4 := of_decide_eq_true hlen
+    have hsum := sumAbs_le (bound := 16384)
+      (s.map fun (p, q) => packedTableAt x p * packedTableAt y q) (by
+        intro z hz
+        obtain ⟨⟨p, q⟩, _, rfl⟩ := List.mem_map.mp hz
+        rw [Int.natAbs_mul]
+        exact Nat.mul_le_mul (packedTableAt_bound x p) (packedTableAt_bound y q))
+    rw [List.length_map] at hsum
+    exact hsum.trans (by omega)
+
+private theorem digitCode_inj {f g : ℕ → ℤ}
+    (hf : ∀ i, (f i).natAbs ≤ 65536) (hg : ∀ i, (g i).natAbs ≤ 65536)
+    (start len : ℕ) (h : digitCode f start len 1 = digitCode g start len 1) :
+    ∀ i, start ≤ i → i < start + len → f i = g i := by
+  induction len generalizing start with
+  | zero => intro i hl hr; omega
+  | succ n ih =>
+    change f start + (262144 : ℤ) * digitCode f (start + 1) n 1 =
+      g start + (262144 : ℤ) * digitCode g (start + 1) n 1 at h
+    have hhead : f start = g start := by
+      have := hf start
+      have := hg start
+      omega
+    intro i hl hr
+    by_cases hi : i = start
+    · simpa only [hi] using hhead
+    · exact ih (start + 1) (by omega) i (by omega) (by omega)
+
+private theorem checkPackedProduct_sound (bits : List (List ℕ)) (i j a b : ℕ)
+    (h : checkPackedProduct bits i j a b = true) :
+    checkWordProductFast bits 40 (i % 512) (j % 512) (a % 512) (b % 512) = true := by
+  unfold checkPackedProduct at h
+  let c (k : ℕ) := packedTableAt (tableBlock 17 bits (k % 512))
+  change (productCode (c i) (c j) == productCode (c a) (c b)) = true at h
+  have he := beq_iff_eq.mp h
+  rw [productCode_eq, productCode_eq] at he
+  let u := productCoeffs (c i) (c j)
+  let v := productCoeffs (c a) (c b)
+  let f (k : ℕ) := u[k]?.getD 0
+  let g (k : ℕ) := v[k]?.getD 0
+  change (f 0, digitCode f 1 3 1, digitCode f 4 9 1, digitCode f 13 27 1) =
+    (g 0, digitCode g 1 3 1, digitCode g 4 9 1, digitCode g 13 27 1) at he
+  have hf := productCoeffs_bound (tableBlock 17 bits (i % 512)) (tableBlock 17 bits (j % 512))
+  have hg := productCoeffs_bound (tableBlock 17 bits (a % 512)) (tableBlock 17 bits (b % 512))
+  have h₀ := congrArg Prod.fst he
+  have h₁ := digitCode_inj (f := f) (g := g) hf hg 1 3 (congrArg (fun t => t.2.1) he)
+  have h₂ := digitCode_inj (f := f) (g := g) hf hg 4 9 (congrArg (fun t => t.2.2.1) he)
+  have h₃ := digitCode_inj (f := f) (g := g) hf hg 13 27 (congrArg (fun t => t.2.2.2) he)
+  change (u == v) = true
+  apply beq_iff_eq.mpr
+  apply List.ext_getElem
+  · simp [u, v, productCoeffs]
+  · intro k hku hkv
+    have hlen : wordSplitTable.length = 40 := rfl
+    have hk : k < 40 := by simpa only [u, productCoeffs, List.length_map, hlen] using hku
+    have hfg : f k = g k := by
+      by_cases hzero : k = 0
+      · simpa only [hzero] using h₀
+      by_cases hone : k < 4
+      · exact h₁ k (by omega) hone
+      by_cases htwo : k < 13
+      · exact h₂ k (by omega) htwo
+      exact h₃ k (by omega) hk
+    simpa only [f, g, List.getElem?_eq_getElem hku, List.getElem?_eq_getElem hkv, Option.getD_some] using hfg
+
 private theorem truncCoeff_prefix_ext {u v : Trunc3}
     (h : (truncCoeffs u).take 13 = (truncCoeffs v).take 13) :
     TruncAlg.restrict (show 2 ≤ 3 by decide) u =
@@ -5922,7 +4326,7 @@ theorem evalPcWord_product_eq_of_prefix {u v u' v' : PcWord} {a b a' b' : CoeffT
     apply Units.ext
     simp only [π, freeNilpotentMagnus_projection, Units.coe_map]
     exact he
-  exact (by simpa only [π, map_mul, evalPcWord_project] using freeNilpotentMagnus_injective 3 2 he')
+  exact (by simpa only [π, map_mul, evalPcWord_project] using magnusInjective32 he')
 
 theorem checkWordProduct_sound₂ (words : Array PcWord) (bits : List (List ℕ))
     (hw : ∀ i, (evalPcTable (pcWordAt words i)).val = packedCoeffAt bits i)
@@ -7029,6 +5433,328 @@ theorem freeLift_eq_zero_of_compactRemainder {G I J : Type} [Group G]
   exact (by simpa only [Function.comp_def, hv] using hr.symm :
     ((expandSparseColumn lower row₁ upper).map fun t => t.2 •
       Finsupp.single (row₂ t.1.1) (MonoidAlgebra.single (word t.1.2.1 * word t.1.2.2) (1 : ℤ))).sum = 0)
+private abbrev keyRadix : ℕ := 536870912
+
+private def packKeys : List ℕ → ℕ
+  | [] => 1
+  | x :: xs => x + keyRadix * packKeys xs
+
+private def keyDigits : List ℕ → ℕ
+  | [] => 0
+  | x :: xs => x + keyRadix * keyDigits xs
+
+private theorem packKeys_pos (xs : List ℕ) : 0 < packKeys xs := by
+  induction xs with
+  | nil => decide
+  | cons x xs ih => simp only [packKeys, keyRadix]; omega
+
+private theorem packKeys_cons_gt (x : ℕ) (xs : List ℕ) : 1 < packKeys (x :: xs) := by
+  have := packKeys_pos xs
+  simp only [packKeys, keyRadix]
+  omega
+
+private theorem keyDigits_lt (xs : List ℕ) (hx : ∀ x ∈ xs, x < keyRadix) :
+    keyDigits xs < keyRadix ^ xs.length := by
+  induction xs with
+  | nil => decide
+  | cons x xs ih =>
+    have h := ih (fun t ht => hx t (List.mem_cons_of_mem _ ht))
+    have hx' := hx x List.mem_cons_self
+    simp only [keyDigits, List.length_cons, pow_succ]
+    simp only [keyRadix] at *
+    omega
+
+private theorem packKeys_append (xs ys : List ℕ) :
+    packKeys (xs ++ ys) = keyDigits xs + keyRadix ^ xs.length * packKeys ys := by
+  induction xs with
+  | nil => simp [keyDigits]
+  | cons x xs ih =>
+    simp only [List.cons_append, packKeys, keyDigits, List.length_cons, pow_succ, ih]
+    ring
+
+private theorem packKeys_lt (xs : List ℕ) (hx : ∀ x ∈ xs, x < keyRadix) :
+    packKeys xs < keyRadix ^ xs.length * 2 := by
+  have hh := packKeys_append xs []
+  have hm := keyDigits_lt xs hx
+  simpa [packKeys, Nat.mul_two] using (show
+    packKeys (xs ++ []) < keyRadix ^ xs.length + keyRadix ^ xs.length by
+    rw [hh]
+    change keyDigits xs + keyRadix ^ xs.length * 1 < _
+    omega)
+
+private theorem packKeys_index_of_high {xs : List ℕ}
+    (hx : ∀ x ∈ xs, x < keyRadix) (k : ℕ) (hi : 1 < packKeys xs / keyRadix ^ k) :
+    k < xs.length := by
+  by_contra! h
+  have hk := Nat.pow_le_pow_right (show 0 < keyRadix by decide) h
+  have hz := packKeys_lt xs hx
+  have hh : packKeys xs < keyRadix ^ k * 2 := by omega
+  exact (not_lt_of_ge (Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul hh))) hi
+
+private theorem packKeys_head (x : ℕ) (xs : List ℕ) (hx : x < keyRadix) :
+    (packKeys (x :: xs)) % keyRadix = x := by
+  simp only [packKeys, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hx]
+
+private theorem packKeys_tail (x : ℕ) (xs : List ℕ) (hx : x < keyRadix) :
+    (packKeys (x :: xs)) / keyRadix = packKeys xs := by
+  rw [packKeys, Nat.add_comm, Nat.mul_add_div (by decide : 0 < keyRadix), Nat.div_eq_of_lt hx, add_zero]
+
+private theorem packKeys_pop {xs : List ℕ} (hx : ∀ x ∈ xs, x < keyRadix)
+    (k : ℕ) (hk : k < xs.length) :
+    let block := keyRadix ^ k
+    let high := packKeys xs / block
+    high % keyRadix = xs[k] ∧
+      high / keyRadix * block + packKeys xs % block = packKeys (xs.eraseIdx k) := by
+  let a := xs.take k
+  let b := xs.drop (k + 1)
+  have ha : a.length = k := by simp [a, Nat.min_eq_left (Nat.le_of_lt hk)]
+  have he : a ++ xs[k] :: b = xs := by
+    rw [← List.drop_eq_getElem_cons hk]
+    exact List.take_append_drop k xs
+  have he' : xs.eraseIdx k = a ++ b := List.eraseIdx_eq_take_drop_succ xs k
+  have hm := keyDigits_lt a (fun x ht => hx x (List.mem_of_mem_take ht))
+  rw [ha] at hm
+  have hh := packKeys_append a (xs[k] :: b)
+  rw [ha, he] at hh
+  have hd : 0 < keyRadix ^ k := pow_pos (by decide) _
+  have hhi : packKeys xs / keyRadix ^ k = packKeys (xs[k] :: b) := by
+    rw [hh, Nat.add_comm, Nat.mul_add_div hd, Nat.div_eq_of_lt hm, add_zero]
+  have hlo : packKeys xs % keyRadix ^ k = keyDigits a := by
+    rw [hh, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hm]
+  have hkey := hx xs[k] (List.getElem_mem _)
+  dsimp only
+  rw [hhi, packKeys_head _ _ hkey, packKeys_tail _ _ hkey, hlo, he', packKeys_append, ha, Nat.mul_comm, Nat.add_comm]
+  exact ⟨rfl, rfl⟩
+
+private def checkPackedPairs (representative : ℕ → ℕ) :
+    ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+  | 0, ps, ns, _, _ => ps == 1 && ns == 1
+  | fuel + 1, ps, ns, count, ranks =>
+    if ps ≤ 1 then ns == 1 else
+      let block := keyRadix ^ (ranks % count)
+      let hi := ns / block
+      if 1 < hi then
+        let p := ps % keyRadix
+        let q := hi % keyRadix
+        if p == q || representative p == representative q then
+          let remaining := (hi / keyRadix) * block + ns % block
+          checkPackedPairs representative fuel (ps / keyRadix) remaining (count - 1) (ranks / count)
+        else false
+      else false
+
+private theorem checkPackedPairs_sound {A : Type*} [AddCommGroup A] (value : ℕ → A)
+    (rep : ℕ → ℕ) (hrep : ∀ x, value (rep x) = value x)
+    (fuel : ℕ) (ps ns : List ℕ) (hp : ∀ x ∈ ps, x < keyRadix)
+    (hn : ∀ x ∈ ns, x < keyRadix) (count ranks : ℕ)
+    (hcheck : checkPackedPairs rep fuel (packKeys ps) (packKeys ns) count ranks = true) :
+    (ps.map value).sum = (ns.map value).sum := by
+  induction fuel generalizing ps ns count ranks with
+  | zero =>
+    cases ps with
+    | nil =>
+      cases ns with
+      | nil => rfl
+      | cons q qs =>
+        have hh := packKeys_cons_gt q qs
+        simp only [checkPackedPairs, packKeys, beq_self_eq_true, Bool.true_and, beq_iff_eq] at hcheck hh
+        omega
+    | cons p ps =>
+      have hh := packKeys_cons_gt p ps
+      simp only [checkPackedPairs, Bool.and_eq_true, beq_iff_eq] at hcheck
+      omega
+  | succ n ih =>
+    cases ps with
+    | nil =>
+      cases ns with
+      | nil => rfl
+      | cons q qs =>
+        have hh := packKeys_cons_gt q qs
+        have he : packKeys (q :: qs) ≠ 1 := by omega
+        simp [checkPackedPairs, show packKeys ([] : List ℕ) ≤ 1 by decide, he] at hcheck
+    | cons p ps =>
+      have hhead := hp p List.mem_cons_self
+      have htail : ∀ x ∈ ps, x < keyRadix := fun x hx => hp x (List.mem_cons_of_mem _ hx)
+      simp only [checkPackedPairs, if_neg (not_le_of_gt (packKeys_cons_gt p ps)),
+        packKeys_head _ _ hhead, packKeys_tail _ _ hhead] at hcheck
+      let k := ranks % count
+      let block := keyRadix ^ k
+      let hi := packKeys ns / block
+      change (if 1 < hi then
+          if p == hi % keyRadix || rep p == rep (hi % keyRadix) then
+            checkPackedPairs rep n (packKeys ps)
+              (hi / keyRadix * block + packKeys ns % block) (count - 1) (ranks / count)
+          else false
+        else false) = true at hcheck
+      split at hcheck
+      next hhi =>
+        have hk := packKeys_index_of_high hn k hhi
+        have hc := packKeys_pop hn k hk
+        change hi % keyRadix = ns[k] ∧
+          hi / keyRadix * block + packKeys ns % block = packKeys (ns.eraseIdx k) at hc
+        rw [hc.1, hc.2] at hcheck
+        split at hcheck
+        next hm =>
+          have hm' : value p = value ns[k] := by
+            rw [Bool.or_eq_true] at hm
+            rcases hm with he | he
+            · exact congrArg value (beq_iff_eq.mp he)
+            · simpa only [hrep] using congrArg value (beq_iff_eq.mp he)
+          have hz := ih ps (ns.eraseIdx k) htail (fun x hx => hn x (List.mem_of_mem_eraseIdx hx)) _ _ hcheck
+          rw [← ((List.getElem_cons_eraseIdx_perm hk).map value).sum_eq]
+          simp only [List.map_cons, List.sum_cons, hm', hz]
+        next _ => cases hcheck
+      next _ => cases hcheck
+
+private def packCopies (key count rest : ℕ) : ℕ :=
+  Nat.rec rest (fun _ acc => key + keyRadix * acc) count
+
+private def packSignedTerm (term : ℕ × ℤ) (bits : ℕ × ℕ) : ℕ × ℕ :=
+  match term.2 with
+  | .ofNat n => (packCopies term.1 n bits.1, bits.2)
+  | .negSucc n => (bits.1, packCopies term.1 (n + 1) bits.2)
+
+private theorem packCopies_eq (x n : ℕ) (tail : List ℕ) :
+    packCopies x n (packKeys tail) = packKeys (List.replicate n x ++ tail) := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.replicate_succ, List.cons_append, packKeys]
+    change x + keyRadix * packCopies x n (packKeys tail) = _
+    rw [ih]
+
+private theorem packSignedTerm_sound {A : Type*} [AddCommGroup A] (value : ℕ → A)
+    (term : ℕ × ℤ) (pos neg : List ℕ) (hk : term.1 < keyRadix)
+    (hp : ∀ x ∈ pos, x < keyRadix) (hn : ∀ x ∈ neg, x < keyRadix) :
+    ∃ pos' neg',
+      packSignedTerm term (packKeys pos, packKeys neg) = (packKeys pos', packKeys neg') ∧
+      (∀ x ∈ pos', x < keyRadix) ∧ (∀ x ∈ neg', x < keyRadix) ∧
+      term.2 • value term.1 + ((pos.map value).sum - (neg.map value).sum) =
+        (pos'.map value).sum - (neg'.map value).sum := by
+  rcases term with ⟨k, z⟩
+  have hb : ∀ (n : ℕ) (ys : List ℕ), (∀ x ∈ ys, x < keyRadix) →
+      ∀ x ∈ List.replicate n k ++ ys, x < keyRadix := by
+    intro n ys hy x hx
+    rcases List.mem_append.mp hx with h | h
+    · simpa only [(List.eq_of_mem_replicate h)] using hk
+    · exact hy x h
+  cases z with
+  | ofNat n =>
+    refine ⟨List.replicate n k ++ pos, neg, ?_, hb n _ hp, hn, ?_⟩
+    · simp only [packSignedTerm, packCopies_eq]
+    · simp only [List.map_append, List.map_replicate, List.sum_append, List.sum_replicate,
+        Int.ofNat_eq_natCast, natCast_zsmul, add_sub_assoc]
+  | negSucc n =>
+    refine ⟨pos, List.replicate (n+1) k ++ neg, ?_, hp, hb _ _ hn, ?_⟩
+    · simp only [packSignedTerm, packCopies_eq]
+    · change (-((↑(n + 1)) : ℤ)) • value k + _ = _
+      simp only [List.map_append, List.map_replicate, List.sum_append, List.sum_replicate,
+        neg_zsmul, natCast_zsmul]
+      abel
+
+private theorem packSignedTerms_sound {A : Type*} [AddCommGroup A] (value : ℕ → A)
+    (terms : List (ℕ × ℤ)) (ht : ∀ t ∈ terms, t.1 < keyRadix) :
+    ∃ pos neg, terms.foldr packSignedTerm (1,1) = (packKeys pos, packKeys neg) ∧
+      (∀ x ∈ pos, x < keyRadix) ∧ (∀ x ∈ neg, x < keyRadix) ∧
+      (terms.map (fun t => t.2 • value t.1)).sum = (pos.map value).sum - (neg.map value).sum := by
+  induction terms with
+  | nil => exact ⟨[],[],rfl,by simp,by simp,by simp⟩
+  | cons t ts ih =>
+    obtain ⟨pos,neg,he,hp,hn,hs⟩ := ih (fun t h => ht t (List.mem_cons_of_mem _ h))
+    obtain ⟨pos',neg',he',hp',hn',hs'⟩ := packSignedTerm_sound value t pos neg (ht t List.mem_cons_self) hp hn
+    exact ⟨pos', neg', by rw [List.foldr_cons, he, he'], hp', hn', by rw [List.map_cons, List.sum_cons, hs, hs']⟩
+
+private def packedProductKey (rank central row a b : ℕ) : ℕ :=
+  let i := a % 512
+  let j := b % 512
+  let words := bif j < i && (j ≤ central || i ≤ central)
+    then j * 512 + i else i * 512 + j
+  (row % rank) * 262144 + words
+
+private theorem packedProductKey_eq (rank central row a b : ℕ) :
+    packedProductKey rank central row a b =
+      codeProduct (row % rank) (normalizedPair central a b) := by
+  let i := a % 512
+  let j := b % 512
+  have hi : i < 512 := Nat.mod_lt _ (by decide)
+  have hj : j < 512 := Nat.mod_lt _ (by decide)
+  change (row % rank) * 262144 +
+    (bif j < i && (j ≤ central || i ≤ central) then j * 512 + i else i * 512 + j) =
+    codeProduct (row % rank) (if j < i && (j ≤ central || i ≤ central) then (j,i) else (i,j))
+  by_cases h : (j < i && (j ≤ central || i ≤ central)) = true
+  · simp only [h, Bool.cond_true, if_true, codeProduct, Nat.mod_eq_of_lt hi, Nat.mod_eq_of_lt hj]
+    omega
+  · have hfalse := Bool.eq_false_iff.mpr h
+    simp only [hfalse, Bool.cond_false, Bool.false_eq_true, if_false, codeProduct,
+      Nat.mod_eq_of_lt hi, Nat.mod_eq_of_lt hj]
+    omega
+
+private theorem packedProductKey_lt {rank : ℕ} (hr : 0 < rank) (hmax : rank ≤ 2048)
+    (central row a b : ℕ) : packedProductKey rank central row a b < keyRadix := by
+  have hi := Nat.mod_lt a (by decide : 0 < 512)
+  have hj := Nat.mod_lt b (by decide : 0 < 512)
+  have hrow := (Nat.mod_lt row hr).trans_le hmax
+  unfold packedProductKey
+  dsimp only
+  simp only [keyRadix]
+  by_cases h : (b % 512 < a % 512 && (b % 512 ≤ central || a % 512 ≤ central)) = true
+  · simp only [h, Bool.cond_true]; omega
+  · simp only [Bool.eq_false_iff.mpr h, Bool.cond_false]; omega
+
+private def packColumnProducts {I : Type} (lower : I → List SparseTerm) (row : ℕ → I)
+    (rank central : ℕ) (upper : List SparseTerm) : ℕ × ℕ :=
+  upper.foldr (fun (r,a,z) bits =>
+    (lower (row r)).foldr (fun (i,b,w) acc =>
+      packSignedTerm (packedProductKey rank central i a b, z * w) acc) bits) (1,1)
+
+private theorem packColumnProducts_eq {I : Type} (lower : I → List SparseTerm) (row : ℕ → I)
+    (rank central : ℕ) (upper : List SparseTerm) :
+    packColumnProducts lower row rank central upper =
+      ((expandSparseColumn lower row upper).map
+        (fun (t,z) => (packedProductKey rank central t.1 t.2.1 t.2.2, z))).foldr
+        packSignedTerm (1,1) := by
+  simp [packColumnProducts, expandSparseColumn, List.map_flatMap, List.foldr_flatMap,
+    List.map_map, List.foldr_map, Function.comp_def]
+
+private def checkSparsePairs {I : Type} (lower : I → List SparseTerm) (row : ℕ → I)
+    (rank : ℕ) (upper : List SparseTerm) (m : ℕ) (reps : ℕ × ℕ → ℕ × ℕ) (data : ℕ) : Bool :=
+  let (ps, ns) := packColumnProducts lower row rank m upper
+  checkPackedPairs (encodedRepresentative reps) 1500 ps ns (data % 2048) (data / 2048)
+
+private theorem freeLift_eq_zero_of_sparsePairs {G I J : Type} [Group G]
+    (lower : I → List SparseTerm) (row₁ : ℕ → I) (row₂ : ℕ → J) (word : ℕ → G)
+    (hword : ∀ i, word (i % 512) = word i)
+    (rank : ℕ) (hr : 0 < rank) (hmax : rank ≤ 2048)
+    (hrow : ∀ i, row₂ (i % rank) = row₂ i)
+    (upper : List SparseTerm) (m : ℕ) (hm : ∀ i ≤ m, ∀ g, word i * g = g * word i)
+    (reps : ℕ × ℕ → ℕ × ℕ)
+    (hprod : ∀ a b, word a * word b = word (reps (a, b)).1 * word (reps (a, b)).2)
+    (data : ℕ) (hcheck : checkSparsePairs lower row₁ rank upper m reps data = true) :
+    liftColumns (fun i => decodeColumn row₂ word (lower i)) (decodeColumn row₁ word upper) = 0 := by
+  change (Rep.freeLift ℤ G (Rep.free ℤ G J) (fun i => decodeColumn row₂ word (lower i))).hom _ = _
+  rw [freeLift_eq_product_sum]
+  let value := compactProductValue row₂ word
+  have hv (r : ℕ) (a b : ℕ) :
+      value (packedProductKey rank m r a b) =
+        Finsupp.single (row₂ r) (MonoidAlgebra.single (word a * word b) 1) := by
+    simp only [packedProductKey_eq, value, compactProductValue, uncodeProduct_codeProduct, hword,
+      normalizedPair_value word hword m hm, hrow]
+  have hc (p : ℕ) : value (encodedRepresentative reps p) = value p := by
+    simp only [value, compactProductValue, encodedRepresentative, uncodeProduct_codeProduct, hword]
+    obtain ⟨r, a, b⟩ := uncodeProduct p
+    simp only [hprod a b]
+  let ts := (expandSparseColumn lower row₁ upper).map
+    (fun (t,z) => (packedProductKey rank m t.1 t.2.1 t.2.2, z))
+  have hb : ∀ t ∈ ts, t.1 < keyRadix := by
+    intro t ht
+    obtain ⟨⟨⟨r,a,b⟩,z⟩, _, rfl⟩ := List.mem_map.mp ht
+    exact packedProductKey_lt hr hmax m r a b
+  obtain ⟨pos, neg, he, hp, hn, hs⟩ := packSignedTerms_sound value ts hb
+  unfold checkSparsePairs at hcheck
+  rw [packColumnProducts_eq, he] at hcheck
+  have hz := checkPackedPairs_sound value _ hc 1500 pos neg hp hn _ _ hcheck
+  rw [hz, sub_self] at hs
+  simpa only [ts, List.map_map, Function.comp_def, hv, productTermValue] using hs
+
 end OMA.Mo288986
 
 namespace OMA.Mo288986
@@ -7782,16 +6508,35 @@ private theorem rank32_pos (n : ℕ) (h : n ≤ 4) : 0 < rank32 n := by
 private theorem rank33_pos (n : ℕ) (h : n ≤ 4) : 0 < rank33 n := by
   interval_cases n <;> decide +kernel
 
-private def checkBatch (f : ℕ → Bool) (j : ℕ) : Bool :=
-  (List.range' (16 * j) 16).all f
+private abbrev CheckedInterval (f : ℕ → Bool) (lo hi : ℕ) : Prop :=
+  ∀ i, lo ≤ i → i < hi → f i = true
 
-private theorem checkedRangeFromBatches (n : ℕ) (f : ℕ → Bool)
-    (h : (List.range ((n + 15) / 16)).all (checkBatch f) = true) :
-    ∀ i < n, f i = true := by
-  intro i hi
-  have hb : i / 16 < (n + 15) / 16 := by omega
-  have hcheck := List.all_eq_true.mp h (i / 16) (List.mem_range.mpr hb)
-  exact List.all_eq_true.mp hcheck i (List.mem_range'_1.mpr (by omega))
+private theorem CheckedInterval.join {f : ℕ → Bool} {lo mid hi : ℕ}
+    (left : CheckedInterval f lo mid) (right : CheckedInterval f mid hi) :
+    CheckedInterval f lo hi := by
+  intro i hlo hhi
+  rcases lt_or_ge i mid with hm | hm
+  · exact left i hlo hm
+  · exact right i hm hhi
+
+private theorem CheckedInterval.ofLt {f : ℕ → Bool} {hi bound : ℕ}
+    (h : CheckedInterval f 0 hi) (hbound : bound ≤ hi) : ∀ i < bound, f i = true :=
+  fun i hi' => h i (Nat.zero_le i) (hi'.trans_le hbound)
+
+private abbrev blockChecks (f : ℕ → Bool) (width : ℕ) : ℕ → ℕ → Prop
+  | _, 0 => True
+  | lo, count + 1 => (List.range' lo width).all f = true ∧ blockChecks f width (lo + width) count
+
+private theorem checkedBlocks {f : ℕ → Bool} (lo width count : ℕ)
+    (h : blockChecks f width lo count) : CheckedInterval f lo (lo + width * count) := by
+  induction count generalizing lo with
+  | zero => intro i hlo hhi; simp at hhi; omega
+  | succ n ih =>
+    obtain ⟨first, rest⟩ := h
+    have head : CheckedInterval f lo (lo + width) :=
+      fun i hlo hhi => List.all_eq_true.mp first i (List.mem_range'_1.mpr ⟨hlo, hhi⟩)
+    rw [Nat.mul_succ, ← Nat.add_assoc, Nat.add_right_comm lo]
+    exact head.join (ih (lo + width) rest)
 
 private def fastFaces (shift : ℕ) : ℕ → ℕ → List SparseTerm
   | 0, _ => []
@@ -7831,53 +6576,171 @@ private def fastVertical33 (n j : ℕ) : List SparseTerm :=
 
 private def rank33Fast (n : ℕ) : ℕ := [1,14,91,364,1001,2002][n]?.getD 1
 
-private def checkFaces33 (n j : ℕ) : Bool :=
-  fastVertical33 n j == sparseVerticalData 8 rank32 axes33 n j
-
 private theorem decodeColumn_reverse_append {G I : Type} [Group G] (row : ℕ → I)
     (word : ℕ → G) (vs cs : List SparseTerm) :
     decodeColumn row word (vs ++ cs) = decodeColumn row word (vs.reverse ++ cs) :=
   (((List.reverse_perm vs).append_right cs).symm.map _).sum_eq
 
-set_option maxRecDepth 18000 in
+open scoped BigOperators
+
+private def rowBlockSize33 (n q : ℕ) : ℕ :=
+  rank32 (n - q) * cubeShapeRank 8 q
+
+private def rowBlockStart33 (n q : ℕ) : ℕ :=
+  ∑ t ∈ Finset.range q, rowBlockSize33 n t
+
+
+private theorem index33_val (n : ℕ) (q : Fin (n + 1))
+    (a : Fin (rank32 (n - q.val))) (c : CubeShape 8 q.val) :
+    ((extensionIndexEquiv 8 rank32 n).symm ⟨q, a, c⟩).val =
+      rowBlockStart33 n q.val + (a.val * cubeShapeRank 8 q.val + ((shapeIndexEquiv 8 q.val).symm c).val) := by
+  change (@finSigmaFinEquiv (n + 1) (fun t => rowBlockSize33 n t.val)
+    ⟨q, finProdFinEquiv (a, (shapeIndexEquiv 8 q.val).symm c)⟩).val = _
+  rw [finSigmaFinEquiv_apply]
+  change (∑ t : Fin q.val, rowBlockSize33 n t.val) +
+    (finProdFinEquiv (a, (shapeIndexEquiv 8 q.val).symm c)).val = _
+  rw [Fin.sum_univ_eq_sum_range]
+  change rowBlockStart33 n q.val + (((shapeIndexEquiv 8 q.val).symm c).val + cubeShapeRank 8 q.val * a.val) = _
+  ac_rfl
+
+private def shiftFaceRows (shift : ℕ) (ts : List SparseTerm) : List SparseTerm :=
+  ts.map fun (r, w, z) => (shift + r, w, z)
+
+private theorem fastFaces_shift (shift fuel packed : ℕ) :
+    fastFaces shift fuel packed = shiftFaceRows shift (fastFaces 0 fuel packed) := by
+  induction fuel generalizing packed with
+  | zero => rfl
+  | succ fuel ih =>
+    unfold fastFaces
+    split
+    · rfl
+    · simp only [shiftFaceRows, List.map_cons, Nat.zero_add, ih]
+
+private def relativeCubeFaces33 (q : ℕ) (c : CubeShape 8 (q + 1)) : List SparseTerm :=
+  (cubeFaceTerms 8 q c).map fun (b, a, z) =>
+    (((shapeIndexEquiv 8 q).symm b).val, a.elim 0 axes33, z)
+
+private def checkFacePattern33 (q j : ℕ) : Bool :=
+  if h : j < cubeShapeRank 8 (q + 1) then
+    fastFaces 0 5 ((faceTable33[q]?.getD [])[j]?.getD 0) ==
+      relativeCubeFaces33 q (shapeIndexEquiv 8 (q + 1) ⟨j, h⟩)
+  else true
+
+set_option maxRecDepth 12000 in
 set_option maxHeartbeats 0 in
-private theorem checkedFaces33
-    (n : ℕ) (hn : n ≤ 4) : ∀ j < rank33 (n + 1), checkFaces33 n j = true := by
-  interval_cases n
-  · apply checkedRangeFromBatches
-    change (List.range 1).all (checkBatch _) = true
-    simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-    repeat' apply And.intro
-    all_goals decide +kernel
-  · apply checkedRangeFromBatches
-    change (List.range 6).all (checkBatch _) = true
-    simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-    repeat' apply And.intro
-    all_goals decide +kernel
-  · apply checkedRangeFromBatches
-    change (List.range 23).all (checkBatch _) = true
-    simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-    repeat' apply And.intro
-    all_goals decide +kernel
-  · apply checkedRangeFromBatches
-    change (List.range 63).all (checkBatch _) = true
-    simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-    repeat' apply And.intro
-    all_goals decide +kernel
-  · apply checkedRangeFromBatches
-    change (List.range 126).all (checkBatch _) = true
-    simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-    repeat' apply And.intro
-    all_goals decide +kernel
+private theorem checkedFacePattern33 (q : ℕ) (hq : q ≤ 4) :
+    ∀ j < cubeShapeRank 8 (q + 1), checkFacePattern33 q j = true := by
+  intro j hj
+  interval_cases q <;> exact List.all_eq_true.mp (by decide +kernel) j (List.mem_range.mpr hj)
+
+private def verticalBlocks33 (n : ℕ) : List (ℕ × ℕ × ℕ × ℕ) := blockTable33[n]?.getD []
+private def topRank33 (n : ℕ) : ℕ := [6,15,20,15,6][n]?.getD 0
+
+private theorem topRank33_eq (n : ℕ) (hn : n ≤ 4) : topRank33 n = rank32 (n + 1) := by
+  interval_cases n <;> decide +kernel
+
+private theorem verticalBlock33_get (n q : ℕ) (hn : n ≤ 4) (hq : q ≤ n) :
+    (verticalBlocks33 n)[q]? = some (rowBlockSize33 (n + 1) (q + 1), rowBlockStart33 n q,
+      cubeShapeRank 8 (q + 1), cubeShapeRank 8 q) := by
+  interval_cases n <;> interval_cases q <;> decide +kernel
+
+private theorem verticalBlock33_start (n q : ℕ) (hn : n ≤ 4) (hq : q ≤ n) :
+    ((verticalBlocks33 n).take q |>.map Prod.fst).sum + topRank33 n =
+      rowBlockStart33 (n + 1) (q + 1) := by
+  interval_cases n <;> interval_cases q <;> decide +kernel
+
+private theorem fastVerticalAux_at (faces : List (List ℕ)) (blocks : List (ℕ × ℕ × ℕ × ℕ))
+    (q s start width rowWidth pos : ℕ) (h : blocks[q]? = some (s, start, width, rowWidth)) (hp : pos < s) :
+    fastVerticalAux faces (((blocks.take q).map Prod.fst).sum + pos) blocks =
+      fastFaces (start + pos / width * rowWidth) 5 ((faces[q]?.getD [])[pos % width]?.getD 0) := by
+  induction q generalizing blocks faces with
+  | zero =>
+    cases blocks with
+    | nil => simp at h
+    | cons head blocks =>
+      change some head = _ at h
+      obtain rfl := Option.some.inj h
+      cases faces <;> simp [fastVerticalAux, hp]
+  | succ q ih =>
+    cases blocks with
+    | nil => simp at h
+    | cons head blocks =>
+      obtain ⟨a, b, c, d⟩ := head
+      simp only [List.take_succ_cons, List.map_cons, List.sum_cons]
+      rw [fastVerticalAux, if_neg (by omega)]
+      simp only [Nat.add_assoc, Nat.add_sub_cancel_left]
+      have hh := ih faces.tail blocks h
+      cases faces <;> exact hh
 
 private theorem fastVertical33_eq (n : ℕ) (hn : n ≤ 4) (j : ℕ) (hj : j < rank33 (n + 1)) :
-    fastVertical33 n j = sparseVerticalData 8 rank32 axes33 n j :=
-  beq_iff_eq.mp (checkedFaces33 n hn j hj)
+    fastVertical33 n j = sparseVerticalData 8 rank32 axes33 n j := by
+  let i : Fin (rank33 (n + 1)) := ⟨j, hj⟩
+  let e := extensionIndexEquiv 8 rank32 (n + 1)
+  let s := e i
+  have hpos := congrArg Fin.val (e.symm_apply_apply i)
+  change (e.symm s).val = j at hpos
+  rw [sparseVerticalData, dif_pos hj, extensionVerticalRows]
+  change fastVertical33 n j = (verticalRowsFromIndex 8 rank32 n s).map _
+  rcases he : s with ⟨q, a, c⟩
+  rw [he] at hpos
+  change ((extensionIndexEquiv 8 rank32 (n + 1)).symm ⟨q, a, c⟩).val = j at hpos
+  rw [index33_val] at hpos
+  induction q using Fin.cases with
+  | zero =>
+    have ha : a.val < rank32 (n + 1) := a.isLt
+    have hb : ((shapeIndexEquiv 8 0).symm c).val = 0 := by
+      have h := ((shapeIndexEquiv 8 0).symm c).isLt
+      change _ < 1 at h
+      omega
+    change 0 + (a.val * 1 + ((shapeIndexEquiv 8 0).symm c).val) = j at hpos
+    rw [hb, mul_one, add_zero, zero_add] at hpos
+    have hlt : j < topRank33 n := by rw [topRank33_eq n hn, ← hpos]; exact ha
+    change fastVerticalAux faceTable33 (j - topRank33 n)
+      (if j < topRank33 n then [] else verticalBlocks33 n) = _
+    rw [if_pos hlt]
+    rfl
+  | succ q =>
+    change rowBlockStart33 (n + 1) (q.val + 1) +
+      (a.val * cubeShapeRank 8 (q.val + 1) + ((shapeIndexEquiv 8 (q.val + 1)).symm c).val) = j at hpos
+    have hqn : q.val ≤ n := Nat.le_of_lt_succ q.isLt
+    have hq : q.val ≤ 4 := hqn.trans hn
+    let width := cubeShapeRank 8 (q.val + 1)
+    let b := (shapeIndexEquiv 8 (q.val + 1)).symm c
+    have hp : 0 < width := lt_of_le_of_lt (Nat.zero_le _) b.isLt
+    have hdiv : (a.val * width + b.val) / width = a.val := by
+      rw [Nat.mul_comm, Nat.mul_add_div hp, Nat.div_eq_of_lt b.isLt, add_zero]
+    have hmod : (a.val * width + b.val) % width = b.val := by
+      rw [Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt b.isLt]
+    have hstart := verticalBlock33_start n q.val hn hqn
+    have hpos₁ : j = ((verticalBlocks33 n).take q.val |>.map Prod.fst).sum + topRank33 n +
+        (a.val * width + b.val) := by
+      rw [hstart]
+      exact hpos.symm
+    have ht : ¬ j < topRank33 n := by rw [hpos₁]; omega
+    have hpos' : j - topRank33 n = ((verticalBlocks33 n).take q.val |>.map Prod.fst).sum +
+        (a.val * width + b.val) := by
+      rw [hpos₁, add_right_comm, Nat.add_sub_cancel]
+    have hbound : a.val * width + b.val < rowBlockSize33 (n + 1) (q.val + 1) := by
+      change a.val * width + b.val < rank32 (n + 1 - (q.val + 1)) * width
+      exact (Nat.add_lt_add_left b.isLt _).trans_le (by
+        rw [← Nat.succ_mul]
+        exact Nat.mul_le_mul_right _ a.isLt)
+    change fastVerticalAux faceTable33 (j - topRank33 n)
+      (if j < topRank33 n then [] else verticalBlocks33 n) = _
+    rw [if_neg ht, hpos', fastVerticalAux_at _ _ _ _ _ _ _ _ (verticalBlock33_get n q.val hn hqn) hbound]
+    rw [hdiv, hmod, fastFaces_shift]
+    have hf := checkedFacePattern33 q.val hq b.val b.isLt
+    rw [checkFacePattern33, dif_pos b.isLt] at hf
+    change (fastFaces 0 5 ((faceTable33[q.val]?.getD [])[b.val]?.getD 0) ==
+      relativeCubeFaces33 q.val (shapeIndexEquiv 8 (q.val + 1) b)) = true at hf
+    rw [beq_iff_eq.mp hf, Equiv.apply_symm_apply]
+    simp only [verticalRowsFromIndex, Fin.val_succ, cast_eq, shiftFaceRows, relativeCubeFaces33,
+      List.map_map]
+    apply congrArg (fun f => (cubeFaceTerms 8 q.val c).map f)
+    funext t
+    obtain ⟨r, w, z⟩ := t
+    simp only [Function.comp_apply, index33_val, Fin.val_mk, Fin.val_cast]
+    simp only [Nat.add_assoc]
 
 private def complete32 (n j : ℕ) : List SparseTerm :=
   (sparseVerticalData 3 rank31 axes32 n j).reverse ++ rawCorrection32 n j
@@ -8216,6 +7079,243 @@ private theorem solution_of_checked_differentials
       (diff33 (i.val + 1)) (diff33 i.val) (n33Differential_transport i.succ)
       (n33Differential_transport i.castSucc) (hs i.val (by have := i.isLt; omega))
 
+-- Nonzero coefficients of each generator raised to powers -2, -1, 1, 2.
+private def coefficientPowers : List (List (List (ℕ × ℤ))) := [
+  [[(0, 1), (1, -2), (4, 3), (13, -4)], [(0, 1), (1, -1), (4, 1), (13, -1)], [(0, 1), (1, 1)], [(0, 1), (1, 2), (4, 1)]],
+  [[(0, 1), (2, -2), (8, 3), (26, -4)], [(0, 1), (2, -1), (8, 1), (26, -1)], [(0, 1), (2, 1)], [(0, 1), (2, 2), (8, 1)]],
+  [[(0, 1), (3, -2), (12, 3), (39, -4)], [(0, 1), (3, -1), (12, 1), (39, -1)], [(0, 1), (3, 1)], [(0, 1), (3, 2), (12, 1)]],
+  [[(0, 1), (5, 2), (7, -2), (14, -2), (16, 2), (23, -2), (25, 2)], [(0, 1), (5, 1), (7, -1), (14, -1), (16, 1), (23, -1), (25, 1)], [(0, 1), (5, -1), (7, 1), (14, 1), (16, -1), (23, 1), (25, -1)], [(0, 1), (5, -2), (7, 2), (14, 2), (16, -2), (23, 2), (25, -2)]],
+  [[(0, 1), (6, 2), (10, -2), (15, -2), (19, 2), (33, -2), (37, 2)], [(0, 1), (6, 1), (10, -1), (15, -1), (19, 1), (33, -1), (37, 1)], [(0, 1), (6, -1), (10, 1), (15, 1), (19, -1), (33, 1), (37, -1)], [(0, 1), (6, -2), (10, 2), (15, 2), (19, -2), (33, 2), (37, -2)]],
+  [[(0, 1), (9, 2), (11, -2), (27, -2), (29, 2), (36, -2), (38, 2)], [(0, 1), (9, 1), (11, -1), (27, -1), (29, 1), (36, -1), (38, 1)], [(0, 1), (9, -1), (11, 1), (27, 1), (29, -1), (36, 1), (38, -1)], [(0, 1), (9, -2), (11, 2), (27, 2), (29, -2), (36, 2), (38, -2)]],
+  [[(0, 1), (14, -2), (16, 4), (22, -2)], [(0, 1), (14, -1), (16, 2), (22, -1)], [(0, 1), (14, 1), (16, -2), (22, 1)], [(0, 1), (14, 2), (16, -4), (22, 2)]],
+  [[(0, 1), (17, 2), (23, -4), (25, 2)], [(0, 1), (17, 1), (23, -2), (25, 1)], [(0, 1), (17, -1), (23, 2), (25, -1)], [(0, 1), (17, -2), (23, 4), (25, -2)]],
+  [[(0, 1), (15, -2), (19, 4), (31, -2)], [(0, 1), (15, -1), (19, 2), (31, -1)], [(0, 1), (15, 1), (19, -2), (31, 1)], [(0, 1), (15, 2), (19, -4), (31, 2)]],
+  [[(0, 1), (20, 2), (24, -2), (28, 2), (32, -2)], [(0, 1), (20, 1), (24, -1), (28, 1), (32, -1)], [(0, 1), (20, -1), (24, 1), (28, -1), (32, 1)], [(0, 1), (20, -2), (24, 2), (28, -2), (32, 2)]],
+  [[(0, 1), (21, 2), (33, -4), (37, 2)], [(0, 1), (21, 1), (33, -2), (37, 1)], [(0, 1), (21, -1), (33, 2), (37, -1)], [(0, 1), (21, -2), (33, 4), (37, -2)]],
+  [[(0, 1), (18, -2), (20, 2), (28, 2), (34, -2)], [(0, 1), (18, -1), (20, 1), (28, 1), (34, -1)], [(0, 1), (18, 1), (20, -1), (28, -1), (34, 1)], [(0, 1), (18, 2), (20, -2), (28, -2), (34, 2)]],
+  [[(0, 1), (27, -2), (29, 4), (35, -2)], [(0, 1), (27, -1), (29, 2), (35, -1)], [(0, 1), (27, 1), (29, -2), (35, 1)], [(0, 1), (27, 2), (29, -4), (35, 2)]],
+  [[(0, 1), (30, 2), (36, -4), (38, 2)], [(0, 1), (30, 1), (36, -2), (38, 1)], [(0, 1), (30, -1), (36, 2), (38, -1)], [(0, 1), (30, -2), (36, 4), (38, -2)]]
+]
+
+private def powerSlots (z : ℤ) : ℕ :=
+  if z = -2 then 0 else if z = -1 then 1 else if z = 1 then 2 else 3
+
+private def powerTerms (i : Fin 14) (z : ℤ) : List (ℕ × ℤ) :=
+  (((coefficientPowers[i.val]?).getD [])[powerSlots z]?).getD []
+
+private abbrev wordBase : ℤ := 1208925819614629174706176
+
+private def wideDigits (c : ℕ → ℤ) (start len stride : ℕ) : ℤ :=
+  (List.range' start len).foldr (fun i acc => c i + wordBase ^ stride * acc) 0
+
+private def sparseDigits (ts : List (ℕ × ℤ)) (start len stride : ℕ) : ℤ :=
+  ts.foldl (fun acc (i,v) =>
+    if start ≤ i && i < start+len
+    then acc + v * Int.ofNat (1 <<< (80 * (i - start) * stride))
+    else acc) 0
+
+private def multiplyWordCode (x y : ℕ → ℕ → ℕ → ℤ) : ℤ × ℤ × ℤ × ℤ :=
+  let x₀ := x 0 1 1
+  let y₀ := y 0 1 1
+  let y₁ := y 1 3 1
+  let y₂ := y 4 9 1
+  (x₀ * y₀,
+   x₀ * y₁ + x 1 3 1 * y₀,
+   x₀ * y₂ + x 1 3 3 * y₁ + x 4 9 1 * y₀,
+   x₀ * y 13 27 1 + x 1 3 9 * y₂ +
+     x 4 9 3 * y₁ + x 13 27 1 * y₀)
+
+private def wordCodeComponent (v : ℤ × ℤ × ℤ × ℤ) (start _ _ : ℕ) : ℤ :=
+  if start == 0 then v.1
+  else if start == 1 then v.2.1
+  else if start == 4 then v.2.2.1
+  else v.2.2.2
+
+private def evalWordCode : PcWord → ℤ × ℤ × ℤ × ℤ
+  | [] => (1,0,0,0)
+  | (i,z) :: w =>
+    multiplyWordCode (sparseDigits (powerTerms i z)) (wordCodeComponent (evalWordCode w))
+
+private def wordCode (c : ℕ → ℤ) : ℤ × ℤ × ℤ × ℤ :=
+  (c 0, wideDigits c 1 3 1, wideDigits c 4 9 1, wideDigits c 13 27 1)
+
+private def powerEligible (z : ℤ) : Bool :=
+  z == -2 || z == -1 || z == 1 || z == 2
+
+private def checkWordCode (words : Array PcWord) (bits : List (List ℕ)) (i : ℕ) : Bool :=
+  let w := pcWordAt words i
+  if w.length ≤ 15 && w.all (fun x => powerEligible x.2) then
+    evalWordCode w == wordCode (tableAt (packedCoeffAt bits i))
+  else checkWordCoefficients words bits i
+
+
+private def checkPower (i : Fin 14) (z : ℤ) : Bool :=
+  let table := (smallPcPower i z).val
+  let f := sparseDigits (powerTerms i z)
+  let g := wideDigits (tableAt table)
+  (f 0 1 1 == g 0 1 1) && (f 1 3 1 == g 1 3 1) &&
+    (f 4 9 1 == g 4 9 1) && (f 13 27 1 == g 13 27 1) &&
+    (f 1 3 3 == g 1 3 3) && (f 1 3 9 == g 1 3 9) && (f 4 9 3 == g 4 9 3) &&
+    table.all (fun x => decide (x.natAbs ≤ 8))
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+private theorem powers_checked (i : Fin 14) (z : ℤ) (hz : powerEligible z = true) :
+    checkPower i z = true := by
+  simp only [powerEligible, Bool.or_eq_true, beq_iff_eq] at hz
+  rcases hz with ((rfl | rfl) | rfl) | rfl <;> fin_cases i <;> decide +kernel
+
+private theorem powerTable_bound (i : Fin 14) (z : ℤ) (hz : powerEligible z = true) (j : ℕ) :
+    (tableAt (smallPcPower i z).val j).natAbs ≤ 8 := by
+  have he := powers_checked i z hz
+  have hall := (Bool.and_eq_true_iff.mp he).2
+  change (smallPcPower i z).val.all (fun x => decide (x.natAbs ≤ 8)) = true at hall
+  unfold tableAt
+  cases h : (smallPcPower i z).val[j]? with
+  | none => decide
+  | some t => exact of_decide_eq_true (List.all_eq_true.mp hall t (List.mem_of_getElem? h))
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+private theorem multiplyWordCode_formula (s t : CoeffTable) :
+    multiplyWordCode (wideDigits (tableAt s)) (wordCodeComponent (wordCode (tableAt t))) =
+      wordCode (tableAt (tableMul s t)) := by
+  refine Prod.ext ?_ (Prod.ext ?_ (Prod.ext ?_ ?_))
+  all_goals
+    simp only [multiplyWordCode, wordCodeComponent, wordCode, wideDigits, tableMul, wordSplitTable,
+      List.range'_succ, List.range'_zero, List.foldr_cons, List.foldr_nil,
+      List.map_cons, List.map_nil, tableAt, List.getElem?_cons, Option.getD_some,
+      List.sum_cons, List.sum_nil, Nat.reduceAdd, Nat.reduceSub, Nat.reduceBEq,
+      Nat.reduceEqDiff, if_true, if_false, Bool.false_eq_true]
+    ring
+
+private theorem multiplyWordCode_powers (i : Fin 14) (z : ℤ) (hz : powerEligible z = true)
+    (rhs : ℕ → ℕ → ℕ → ℤ) :
+    multiplyWordCode (sparseDigits (powerTerms i z)) rhs =
+      multiplyWordCode (wideDigits (tableAt (smallPcPower i z).val)) rhs := by
+  have h := powers_checked i z hz
+  simp only [checkPower, Bool.and_eq_true, beq_iff_eq] at h
+  rcases h with ⟨⟨⟨⟨⟨⟨⟨h₀,h₁⟩,h₂⟩,h₃⟩,h₄⟩,h₅⟩,h₆⟩,_⟩
+  simp only [multiplyWordCode, h₀, h₁, h₂, h₃, h₄, h₅, h₆]
+
+private theorem evalWordCode_eq (w : PcWord) (hw : w.all (fun x => powerEligible x.2) = true) :
+    evalWordCode w = wordCode (tableAt (evalPcTableFast w).val) := by
+  induction w with
+  | nil => decide +kernel
+  | cons x w ih =>
+    obtain ⟨i,z⟩ := x
+    have hh := (Bool.and_eq_true_iff.mp hw)
+    rw [evalWordCode, evalPcTableFast, ih hh.2, multiplyWordCode_powers i z hh.1]
+    exact multiplyWordCode_formula _ _
+
+private theorem tableMul_bound (s t : CoeffTable) (k : ℕ)
+    (hs : ∀ i, (tableAt s i).natAbs ≤ 8) (ht : ∀ i, (tableAt t i).natAbs ≤ k) (i : ℕ) :
+    (tableAt (tableMul s t) i).natAbs ≤ 32 * k := by
+  unfold tableAt tableMul
+  rw [List.getElem?_map]
+  cases hx : wordSplitTable[i]? with
+  | none => simp
+  | some terms =>
+    let xs := terms.map fun (a,b) => tableAt s a * tableAt t b
+    have hlen := of_decide_eq_true (List.all_eq_true.mp
+      (show wordSplitTable.all (fun a => decide (a.length ≤ 4)) = true by decide +kernel)
+      terms (List.mem_of_getElem? hx))
+    have hb : ∀ u ∈ xs, u.natAbs ≤ 8 * k := by
+      intro u hu
+      obtain ⟨⟨a,b⟩, _, rfl⟩ := List.mem_map.mp hu
+      rw [Int.natAbs_mul]
+      exact Nat.mul_le_mul (hs a) (ht b)
+    exact (sumAbs_le xs hb).trans (by
+      rw [show xs.length = terms.length by simp only [xs, List.length_map]]
+      exact (Nat.mul_le_mul_right (8 * k) hlen).trans_eq (by omega))
+
+private theorem evalWordCoeff_bound (w : PcWord) (hw : w.all (fun x => powerEligible x.2) = true)
+    (i : ℕ) : (tableAt (evalPcTableFast w).val i).natAbs ≤ 32 ^ w.length := by
+  induction w generalizing i with
+  | nil =>
+    cases i with
+    | zero => decide
+    | succ i =>
+      change ((List.replicate 39 (0 : ℤ))[i]?.getD 0).natAbs ≤ 1
+      rw [List.getElem?_replicate]
+      split <;> decide
+  | cons t w ih =>
+    obtain ⟨j,z⟩ := t
+    have hh := (Bool.and_eq_true_iff.mp hw)
+    simp only [evalPcTableFast, unitTableMul, List.length_cons, pow_succ]
+    rw [mul_comm]
+    exact tableMul_bound _ _ _ (powerTable_bound j z hh.1) (fun j => ih hh.2 j) i
+
+private theorem wideDigits_compare {f g : ℕ → ℤ}
+    (hf : ∀ i, (f i).natAbs ≤ 37778931862957161709568)
+    (hg : ∀ i, (g i).natAbs ≤ 128)
+    (start len : ℕ) (h : wideDigits f start len 1 = wideDigits g start len 1) :
+    ∀ i, start ≤ i → i < start + len → f i = g i := by
+  induction len generalizing start with
+  | zero => intro i hl hr; omega
+  | succ n ih =>
+    change f start + (1208925819614629174706176 : ℤ) * wideDigits f (start+1) n 1 =
+      g start + (1208925819614629174706176 : ℤ) * wideDigits g (start+1) n 1 at h
+    have hfg : f start = g start := by
+      have := hf start
+      have := hg start
+      omega
+    intro i hl hr
+    by_cases hi : i = start
+    · simpa only [hi] using hfg
+    · exact ih (start+1) (by omega) i (by omega) (by omega)
+
+private theorem wordCode_coeff_eq {f g : ℕ → ℤ}
+    (hf : ∀ i, (f i).natAbs ≤ 37778931862957161709568)
+    (hg : ∀ i, (g i).natAbs ≤ 128)
+    (he : wordCode f = wordCode g) (i : ℕ) (hi : i < 40) : f i = g i := by
+  by_cases h0 : i = 0
+  · subst i
+    exact congrArg Prod.fst he
+  by_cases h1 : i < 4
+  · exact wideDigits_compare hf hg 1 3 (congrArg (fun t => t.2.1) he) i (by omega) h1
+  by_cases h2 : i < 13
+  · exact wideDigits_compare hf hg 4 9 (congrArg (fun t => t.2.2.1) he) i (by omega) h2
+  exact wideDigits_compare hf hg 13 27 (congrArg (fun t => t.2.2.2) he) i (by omega) hi
+
+private theorem checkWordCode_sound (words : Array PcWord) (bits : List (List ℕ)) (i : ℕ)
+    (h : checkWordCode words bits i = true) :
+    checkWordCoefficients words bits i = true := by
+  unfold checkWordCode at h
+  let w := pcWordAt words i
+  change (if w.length ≤ 15 && w.all (fun x => powerEligible x.2) then
+      evalWordCode w == wordCode (tableAt (packedCoeffAt bits i))
+    else checkWordCoefficients words bits i) = true at h
+  split at h
+  next hh =>
+    have hn := of_decide_eq_true (Bool.and_eq_true_iff.mp hh).1
+    have hw := (Bool.and_eq_true_iff.mp hh).2
+    have he := beq_iff_eq.mp h
+    rw [evalWordCode_eq w hw] at he
+    have hl : (evalPcTableFast w).val.length = 40 := by
+      cases w with
+      | nil => rfl
+      | cons t w =>
+        obtain ⟨j,z⟩ := t
+        simp only [evalPcTableFast, unitTableMul, tableMul, List.length_map]
+        rfl
+    have hr : (packedCoeffAt bits i).length = 40 := by
+      simp [packedCoeffAt, unpackCoeffTable]
+    change ((evalPcTableFast w).val == packedCoeffAt bits i) = true
+    apply beq_iff_eq.mpr
+    apply List.ext_getElem (hl.trans hr.symm)
+    intro j hj hk
+    have hj' : j < 40 := hl ▸ hj
+    have hb : ∀ a, (tableAt (packedCoeffAt bits i) a).natAbs ≤ 128 := by
+      intro a
+      rw [← packedTableAt_eq]
+      exact packedTableAt_bound _ _
+    have hf (a : ℕ) := (evalWordCoeff_bound w hw a).trans (show 32 ^ w.length ≤ 37778931862957161709568 from
+      (Nat.pow_le_pow_right (by decide) hn).trans (by decide))
+    have hx := wordCode_coeff_eq hf hb he j hj'
+    simpa only [tableAt, List.getElem?_eq_getElem hj, List.getElem?_eq_getElem hk, Option.getD_some] using hx
+  next _ => exact h
+
 private def checkBoundedProduct (bits : List (List ℕ)) (n i j a b : ℕ) : Bool :=
   checkWordProductFast bits n (i % 512) (j % 512) (a % 512) (b % 512)
 
@@ -8234,31 +7334,106 @@ private theorem checkedReps32
 
 set_option maxRecDepth 12000 in
 private theorem checkedReps33
-    (hword : ∀ i < 16 * n33Coefficients.length, checkWordCoefficients wordsN33 n33Coefficients i = true)
-    (hrows : ∀ i < 16 * n33PairRows.length, checkPairRepRow (checkBoundedProduct n33Coefficients 40) n33PairRows i = true) :
+    (hword : ∀ i < 16 * n33Coefficients.length, checkWordCode wordsN33 n33Coefficients i = true)
+    (hrows : ∀ i < 16 * n33PairRows.length, checkPairRepRow (checkPackedProduct n33Coefficients) n33PairRows i = true) :
     ∀ a b, boundedWord 3 wordsN33 a * boundedWord 3 wordsN33 b =
       boundedWord 3 wordsN33 (packedPairRep n33PairRows (a, b)).1 *
         boundedWord 3 wordsN33 (packedPairRep n33PairRows (a, b)).2 := by
   apply packedPairRep_sound _ _ _ ?_ hrows
   intro i j a b h
-  unfold checkBoundedProduct at h
+  have h := checkPackedProduct_sound n33Coefficients i j a b h
   rw [checkWordProductFast_eq] at h
   exact checkWordProduct_sound₃ wordsN33 n33Coefficients
-    (checkedWordCoefficients wordsN33 n33Coefficients (by decide +kernel) hword) _ _ _ _ h
+    (checkedWordCoefficients wordsN33 n33Coefficients (by decide +kernel)
+      (fun i hi => checkWordCode_sound _ _ i (hword i hi))) _ _ _ _ h
 
 private def checkSquare32 :=
   checkSparseSquare rank32 complete32 3 (packedPairRep n32PairRows)
 
-private def checkSquare33 :=
-  checkSparseSquare rank33Fast complete33 8 (packedPairRep n33PairRows)
+-- Certificates index the remaining negative terms as the positive terms are consumed.
+-- Columns with the same index sequence share a certificate.
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+private def pairCertificates33 : List (List ℕ) := [
+  [149509,0xf7806,22532,45060,0x15495710ca6b29f7f0e28d423b6492ae6dad933827,0x60a8a2b25778aae94677c019,0x10972836416dca9e0cba5d3701b,0xf63e8166c3e13a37c0e60821e3e5ea0822,0x109728227daea236f9a3ad3701b,0xa7156ea39dfd0cf814,0x61ce8d5c7c856357495a2019,0x2da11235e20cb160095a2019,0x37caba100c,0x35a69f7fcb80f,0xa1935ad880d,0x3bc949175280f],
+  [0x87e7272d4e80f,0x76a47148f069e012,0x56752e042d4010,0x9c8d514487e7e012,0x3d0e0cca2ec010,0x41919e1abbde5012,0x2df7f2200c,0x544bf3900c,0x11cfa47a4d2ec076f0957f8edfa2ce301214c7ab110089e27d9772b58fe67e3a6216aec88914ff62bfab8fa94021ba2a5319ea227c94cddfa427a71436e8decb65dd95b2755acd0122cb9b118ca75be6171933100a9a78afea1b53b5b61128ce5e48b42d560e8098d9b484964b4e1a0bced3759ca20558a3d9bf414dc0ef0b807e997027b9b7ec876f8fb916ab9e974d793eab74a3681a64f9104df8089faf3ea7452f5e9aac0e6912db18b7d0941953848b047330991c519b3fe159da30bb440141e07bbd0ae6c9d81e3601c9c3e6a534328ac08f8903,0x1ccef8cd9806c95e0440cb29e34d810cf8454e3b97cb757a7beafaf61e2900323ce23ec56e56ac140aac12549274e47f7689c2dd299a38bb6e22728f3025fea21480af6a6837a599d55ee0b0da881ce2d3fa84917211b044e40948160d28e2e16b0974314dd99e79bc15397bec19e3f81f0c94802f9c2b4ef553bb3955a9ac1c4c10dda10eaf547810a6307381286a99fe3fc6d52b65bbe03eb58fbc098ca,0x607d3b5610ffe75f5e9ab461136f07199a22a4c8b41212c2f53539d661921cff261f1e35a94e55c1d36f22aa3959a2eebe3d7534e8372b507e62130d64af2bcd78827791dccd6b3d199ca4ea337bb3970b080ca1d72a33943310e36329bf2771105b6726611719f4ee3dbbff16a06c834f546741d3b1b744058d89c0d7768016c443f18336a8956f97c1c452d220afbdbcb7061bc14e84efa855a49eee1de543b4ee028702c967568d6,0xbe5b9fa7f65edf7c802af9bdb9292a585b3f2f855a0dfe94c73f6b6ba06e3ffc58752c0d47baf4a359c1a4a1a106f36a041916cbade7c1abf91178d9521cf4861,0x523c7dcb6328c9f08632a78e318a57eab0131ce521a6c4b3c282b3a28b420bed6d3a95f4f52bf478547d86c8f66467ef0d9c1cd65457404acff06d553428e388798d174db9989e586b,0x839c6a21e1db68974a11ee1e8941a3d22769f404a534787190dc0e71a2be791bf021c209a6301a789506fd1909f82e8f6c0f5f1f035043add280ed691157a304fff3645aff47367f3b4d82a98663a33116876e948ca38736687f,0x1dac5b940ec5b663c78c5f844828b212e37d5cf69012948ecbdf4f05e70b210aaffa8af0305b06745957f6280e78d46ff966d857cd8ba9061a23939f6d503d5ff43dbd6e7a0d3978d7d959604489a8ef688d81025610c3b38f294cd882,0x1324203a5a98c1bdf8a57885ab1603c2f06c8c332138a6407cf1dc4001a477ae56a1ca5f145762c83a3872e91a4f893773f33150341644841df9ebcf6f0003b4eaa3ea21aa278a332e5ac558a1e49aca59975d51765d07c],
+  [0x50533fbd71ee36251e4b283ddae62be2156766be0a3e075665ace09d4a5de8a1c52322c07712d4953efae73789a8fc2f0c3d51d98995cfe6f18d3e3e5e043eb0ca3b93d8a6224d2a8cab67e764d122a840ccd613cd0bd33fd87f,0xbe69134f50ee9eb430291558ffdfcf3659454da5bd71a67d71df33be5dfd771c60a33b3ff981491b340cb80e402f101a652a890465512c7ce286f5ee3f3834861,0xac2524aaf9d94085f743f64e7bec2f65b77e92d304194824fb034c71546036,0x721b49136dbc5611cc05192504bbb44cac6887c1996d94879cb18f7a186f9262f6160e968758bed912b846,0x1ad78b224210b86e08abbe4f848514db460239f54b9a97d16e3adac02ae2581c0f0ddd4b3acc59c4739562ba049,0x96bb24a3194f04c4c47748f1428a9bf4888ee0b801f82deaa54f1f36325a52f45233747f03f,0x1b304f0193ed49e503c2bb835a9797020bae95797e7079cf071c5dd67d767fcfb6b2bd9bd8c37c87db64dafa049,0x11dfef6bb79791859b41de9673993115ed687b2bea0afc643b80469c43a7257cb89035bde6500842,0x226c1e16a1601827e473c4c2d8bcfa4e4b21f12c5ac31b10e96c5318355745628f08fc6d57910a4cfeb75ed2049,0xa608344cfb8b5da259346d6187acc844436025,0x4ab5ff37b8d41c7c85d8f35cef89140bf0e025,0x136009da4f21b66b898cabb5c862fbada11e4d037aecf9d3b02f,0x71b17f0aeacf1e0e0151f267d24932e3719dae37bbe4be46a646f26033,0x181b4ef0e60edd3dd6856efd9e5bef41e0021dd65029,0x6665ed28bd48a9b2bd31ae4ba8ec7b3c21cd04841029,0x6ede2f6a132ebea65fe0561a57290b5bde3051c2861d4ab1d5d541033],
+  [0x2d6d76bf40ca864985e917dcea07ec1b718ba4b9317b5d5c86fdc22033,0x3182fe94eed87bc074c5478db7fecacd91cc568b28d0f6ead3bf75589c0fd9a8de3aa04d89840,0x43e2a13af9eb9b6e0aa6495a37ab2c61735f4abf9d9a4e31f688af0d59d836,0x3121a8137cc199197100596a4d5b1ce6e4cc4ab2dfa22704ed4a5099517231f74206037929840,0xfbc1ad31088f2f781484056ccd96ea29a32cc29d4fc0552ff7d36f1d5d836,0x4ce2401e492fa20bad614774c5352809dbb75015f0e563ee611319d3d9199b245e55d29149840,0x13e093361468fff48082666528bcab36b70de65913fd1872a702f,0x98978169441c2dd245a452b5bf1ff9273b7c195d33661a60302f,0x368e1b3c9b2e69d2950cc8b5bcb6fe561bf599220083999fda5c216033,0x5d73d06df120c010cbe3690b7b8ecc7db474fc616591891c75f0f2e18cfac071cea93befc9840,0x71b17f0aeabdfa11ff44ef2013aad4c55ba9e99a81420c4935ac9a2033,0x1814557a2a63b0ed81d2521b862c4f4079d121875029,0x665ecf047b42fe65cdffa894678b6521abe8fcb71029,0x6ede2f6a1279c1d8cfb9ab5a724a4af6900cf94898baabc4e7dcd2033,0x63e2188878faea8cc41e5d75efe001f,0x3be682f9d8cddd4b4ca64f69aea7e820724c5826],
+  [0x9841405585f7058ba37e845222b081f,0x1af64c9f6484516f813c03619f0504ff5a6d8826,0xa700ef3414a0ac6245a15d365c7eb719e4eb5826,0x11fe39a389ebc93f70a49428b81e70aade52fa92fa9e78d74402f,0x44b1f660c6ff49fe82593645e8c3efaf1f7648a9828,0x1ffdf783bcd8bc1fc02947171162476304b0025,0xa44ce2eb498b50119f57e30ef0f112644df47dd828,0xb57504b0a9a40a1ba484af7eed6779ba568ae8010314e484e82f,0xe8e39037b63c4eff4804ca894219567ae9e5db049647697a802f,0x38afa55d0ab75eacc1c18d720cb9f87d7fc39c99828,0x106305207ff6cf71768e26dc04d80ac0b5306f1abf26c7482f02f,0x22b941c17e0f31bd5b2686717405e5ddf688f131828,0x982898aa78df2b4c269edc1b2be31420086ba61186d53f98702f,0x2d0c8c06a1232579432a78fc624a55950b70025,0x6a70b3036fac2a57374818,0x7f3c642fc399c24a37001551381d],
+  [0xf864769148b1352d64b8819,0x77d67af3763cdfe4e8fab0e9581d,0x1a2a6fa95f5087c3f9b1b1f74901d,0x53f502d228f03183c5c6c819,0x2377903318bc36d2c987791d6981d,0x2f28f5564740e2ff1ae49021abec093f022,0x24e174500a682254fe9730bcf0b01e,0x2d769d1521a70879ca8fb67359f2ee3f822,0xf1582baf1d8393ca5c4cac0b2701e,0x3ff8ed4d41b019c0c83bdbeab9fd581f022,0x28390b39d9e7b5e525aac32a72f01e,0x193a34080fa8ac9528697e81a,0x39a8541fc7da9b88f26c27b881a81e,0x4340287c2806a79dee1f927043701e,0x4673422f9bd2d30f5a298b2bc4c182df022,0xe1072d9954a52f05b5e85c199a81e],
+  [0xf13e170e37d19358560fda3beb02bbf022,0x8eef9009b5fa9b84678818,0x794ee137920ba3894e659e3a8f1926d4a38a6f0021299dc92aaaa2de543230d172bbedb2fbed4cfec3df908da4d71e99b1b1c7945a056e3b2ca6ea02fe72babf98de34306fb67a9e121e7bc734afec2aa05d40e674e27786cbb021cb37a9c726f486fbf6f1a71f4cccd545ac9af0438c41f55293f6bb4ebdbaba3c7f78e59148c3f1868ef1821d90b31dcdeb5c8c2748a7335bc625c4fc9b923c39795d10e05b372fbe37c621920cd64e7392480e38a06ba3c8c237c33090f10b4c7f6979c01b01c781182b162bbffc8073c5645ea037302bf02b3cb7a2d982032389bebc3209379d0f6dd01e4d8086fdf4327cde87ebccb4d5523849b9ebe15c026709c247af1cfdcd4ac129f770539bef041eabf15a31b139ffe5a2c9e8a62411b79cbc91a0cc13702a5bd337451690c0f7621344fbbc92fbda02a653e90f0a5d8e64a75ce7805a54efad0c599b8fcfbfc4625cb5ad1425eacecf9bedd2f56b30b1804f1336546e1f1afcd1e0ca3b4a9f5a0d7a9a18c9de359d0981fe630c88821c097b37fb549f08c9104f10ed36f7b8e76356062543e46149e85ad107756dcc9350a8ee87e6cbfeca1d66658a2b8b983d8d6209980ede214435d6ad51f39645b6dc9027bd9f50a693d41cbdadcbbc51b548a765688380c66733652165c8f36f58db7041bbdb9fbe30b14224e6e016523551ef53a3bd0b699b02461d40f311e9323e753dddeb43949799e3360e142aed344804a0987f0f3afd1019e038400645d2e4eb6a4af6123e53312a43d5d6b60dcdf4a4c24907134992cd693933031275e860464c58a0eed30689f0b0a33e7c959dc1850d0dc09fe575999ed3e726eef711b9b7c83bad6615f2e1bae715ac06c208ae40a488b377da9df32957efbadfb886ae0a01a80bd69b16399847e1c9e10e34580bca5c8d554ecb1a1e3bdecd219804a6c91bc1da28428a7616a497f700a866945aeb85c967f0a001345fee2412cac7e3daf348cf4bcbcabe54cb8b00c1d6240cd1b625cf1ebf9a2f1768c7bdc176aaf59170b3030f234c058aaffd68bd7760ac2b5c52bb7bda7a2f1cf061097afa9f6a82ced20bbc1003478e1e25f05cce87392d891235a922bfc29d82ecfc488bd4636f337f73d97abe04b90dc45f1bea5a24e3ae9ed22858be25abd0a3294ec645c67bf5da323a0906e0489da4176b57eea2eb5076cdf1e53f0f45e4a51975efb171d74e715b68ca27bdc353d4eac012499582e43b0dee19beb8b86ee6fddbd454e439a273985256f06bf3872955bd6e4e80ef8f6977b53ad950dc5fe0d10894729f008e13c444d20056340dcef9798615b126ed7b9d6d3d4de7ce87fb7430fc6c35a53655b890176170d38ec62b17248117b94c66203d22a3645754f76493dd4a03d1dabaf01793121b456fcb764b574c1833a3e733ba56bbbfb2c11b2412e7376cf9286f0f4d3a607a0603aa668abe33f923eb412032fdf9019f827b6373a0031ba46e4cd32dc891f2be79b2bf852df46bfe9fc9c2958b2561439c123012a7ae0cb732ea8509e4200615d3f0336fdc9eb25f923090dbf03d8694355c7f291509662c64b5cd8d2a3124ebfd8db37d1652d0f54fecff2ac21a669d2285c8a0ba2d42cce878327f48f90e0e3d8ee414a7b9a82a20ee5626892d9bbea3e1a3f3174ce3e017f80a8622f7b49a9728a9fd9630a6a4e79d3863fa0b201b7c73b35db830d9c4dc1488ff0f8dcd036f917d30f3a4b48bd610e91913165a49c44138cd1b2e91b8103a7067c5229708ad7dc2219c0ed1a2672270c6c45a8b182415c29b14ef6a69db59e828f8902c496,0x35227bc7154746682b6ca5b9021433d350994f606d164c5626db4e9dd5fc5a94c3eb7e1bb4e8b1513b7af3f18d93618eb826a8f2b34295263ec93e92481655f1ce510f872945002b862e03e73db377c5e5c14cce8e21c8ae9f086b0dc4658cf7e48d71e795f6bde8c86a9be192f5292272b5d862d19b7285fac268340700ffbc4e2b6ef6f3e17798b6830445cb0c2d198dad25c3e3d6af530a4665578116639a6a512c7c684a1381614423a0eb0c2b30c30bab72640c6ee75acfb9ec1b67b61d58fe37749dfe2786b3cf66c24f3f1603aa3b7b9c6fd955ef33cb79852a33bd3657e40c8730f2cb30b27f255066c96787a7bf9ac0ba23dfe0b6de46e0d5dadb86489a895c8ec400f4750e061cba7f68d27be9809aa50ab59ebb0f7fa310c71997bf737e69984d211d35b7cbaba343c137d74464fb7573733757322bd53bb31bfdde8e45637c41519ee5e98125a70ef1202a918aea05e8b4e030690fa1b1a3588c12ae03cfca8dfc3a3955ff324668a6df0d066d6fd60342afbeb249f2f3eaeaf638db0f4de27b7656fda94627f8cbd4dd92af3b7b070a353b9bb8b81e70286f056d457b3d2831a7106288125703ba854eb1b2126f668fd8887faa3f5842205a3feea35f0e567a8f10303b4db3a7d8da8c8c0f30aba844d077bad1de489e512ef3736745002437dc9b85b2948dce564445308d433174445a3b3eaf85a0519028d3b8cd84ec1bfd438c7e290cbcf2b3434961719b502130c8b3f2e68f94107a4cd66547508dc52ceee5e531087197c4324e5aadf923381eb560198f6cd2ac833979a99626cf5ecc851b885288d9ed52b10b0ebfd58abb85fdd1424d7ae9e7f9d94c752ae0ad5a7f48420cf1f62576eeb17a91093665c3fd831770e4c4c22d643fb47678d23e983db2684a8be20182786bad75761a3ea34d40e0c14807204eaa188f4cad749990d1adea96bb22edbad52e5c574e94087bcf2ce8015fdf8e2db76e29aa10f1111ea3ced47b92fd51b9dac6fc2304d331efbe88d57717869ce9c681ede69d780e52201790d91d97d653631e0185f6847e54ee9a9cd3c0c07b70bae66b94df314b7d91696b62a7f1898339d20834b14a062e324740aac16ac50d64d7d61e92bbbc72f46b93a29c5925e5646123295ef5c86af2eb2fdaedd3ed7e74660dfd6324e895084fc1c165ad15855c1c1bd9a5ec652ed693623a6b6cde412880cab3e46153b48c429d232bef7eea3af9a1c33922681210994b9eb2252d339214fb96ad1f3bea8865f1c9a50a40dfee0b660f0ab62a2ca07e03175426bab04168ed96083be7279ad1193fca9e4b21c28f76a510005dcc54282eeeff9531369b01e38c32ce47630c215e9b2a03c28dc7f37f11a9e5ee8a1fead0a385539cadc672d360042f91666c0642e97d003b22e4976f8b10da461858c62198ec7058a4289ad837f4c4907d7c69cb1ff978bedebdfe281fb6c532aacfcf01166d194e77cac131567b0018ffad198c9caf4b329de531609f68c31dda9c7e6a5d8757650e3eebb24971841866878984aec0f7cf2fa6dec7a6ab787933577a8027b56ce16916dae19842baaf21dab02578b91a233fe1d64d7b8fab74cb5a3a34799d8de8e7ef7ef32f73a0f4fd5c89def94e4d4df8361c42282d56d0663f666fd5c9354429ec5e0a14bef778de44ffd2e8436e2b1766e8a7964641934d99a22d07af7a3354ee6e7a8d00e3c22ba6366ef5f55bce3c4877567a065a07ebf92508d516bfe3bc7e92d72ddc4daff57242d0a678d72955e43d797c8c980f7d1a5dc44555a77e9a6e0a431d9672757b616e0df7306972c01c7f22ed21030f45c527720696efe8bd64eddbd1795deace1ba81e3797f5bef5f8a7e8f8229998488653334c54d6944e8e97789a9ba8af961fada55749a9a2170c092cdf84515babcd4,0xbe0b572ab648e6dc97c9b6da6876de2d3c7d1ecca979c9824430dd034aaff48817ef52700dd7493bee694b0615edd84c8366cb14f86debad44e5dcf2f1fc83cebb976c808e44ca8d391553c90705fd8bc4fce0ecaf68f258b75851255722aba038d12d2d1e57b11ab62a06984f150188d9a601b41327ebed7ab4b4734af2fb19e156537915732cec650a494cb7c69228772f6cc5fdd5d7bc84987b058b36639c2ce1431be373f130174c0b2ee180f1db87d8cc1a8e5067e0d50b2bcc443f5fb78c624e80e405a1508a565f8fde13654a4dfea98708079e487fbaeba8ca53364b26e51bdae925da79428cd51e838bb4233cf665ce661af9651ed22af110e9a19c30ce83a2b1e3561094a5c8c385bc994ff17ba58fee4085e58a3d3cee0a96bbdf031e459b274b80db90fe1b5ceebadab27d4cf32e54b75bafe11b6a46ebbf05c54413b8c2512bacd479c9ce5c50c52129b0ca3327353964466cf737122bff37c6cf4c01a2b95c058050c5391aa8d2f5a2fc1b6f831139b35a61da996ed7df47d176f85839d6c683dbb5c00ce8835accf01d9b023c091443c7f8d0f9a0b28cca31f9756ad942bd570b9e83b08a22d5ee7d7353d231e146feed217667b8b954aae5821a04082cfef2e3885378d44546a73cdf4ddd13429810d637082c93c17e87f1e6ba9e2c0b4b0cd022d3ed2627fb4e40fb4bb485fccc5241850f1462de6475a7b11a8246506d3ec6caa18f63f0d2682121448830f78f9268947a0270dac8d5c29cb1849c8e9d3454def038aba599b14dcc4c80a769fe20ebab190ceb965e980a6b761bc1bbbe927c75ac197927dcfa041d52ba321179faa8e6344b50d917b520cc49f42269041f1e310fb62a7980feafff6def5ed95064e10cef0014cda11dacd2a12e93c9f38873146ae0ac7bc38a3f472d5b6468a0de0cae0cf9e77da523c34de77faff528704ca5703d0bc297b5babbc84256ea960a2f652eaf4561578b3919b15cee4452c122bbd1c998aa654a194e023c1b7e1f9aca3649156d215fb0d44a34d44d5a238068b1e099d5cb5bf9f68f366f2fb5145ac1cc9992b94007b87508c5feb3bf50c32858e9a296899e9334a5cffd925d9fcaa4da9468b81f77f74cc7b00348472af1efa6ede634b7c04f817ccfb84ee1ae00bcd7c37da6aedb3028c51f330a92cbaa9fcf780cef0b3e7691a71b2830b6e0b5f36c65ef4cc702b69896fde6b7d6ea3b8cf738c37f2808454d5fddb74aaa83752b5b9066c7d0e127cb84b30944a654b2d614381a4fbc4064edc01eca5b89e7c8ed24bb9dd77dfbecd0078a01f787478e2d433aebd6700b5e78bba095f69eca2e41676d8c8e4b00a908b44db4eb6572938afb8deb71b7bf7adaf9eff5dfb309de86c9bd170eebb299f0c3bf61bb04e8cfc3e4272f11ef2214011d18d090a7714b2fbcdf7f8f7dd31a1a8d1cd9f6a2d9c6f3bb98a3debc692261b55368ccc7aa7a2a53d54afe68d8bbd246b0ca6041fa65e57039afdc467b9d22ea9a9fbbad638353f1cb26021333d4428b59298535e02c0f18cb8233329e5e2041e73a8fb40a,0x1ea7f8a89f0718f3ef4dc25c9e9a7ef3665c17786028925a709228d2b288fa76d3e3c28e9869f865ff25055ced5f9228453752687abe39346e1628028c054bcce589ee32ed40a9f312b82ceedb1db621276e9953426e049000a1325a08c2144d14e03f48e40b340c708cfb7f4c68af5091dba296a17aa45439a3f3feedeecce362bf6399e77f886eb434bd458b8965a7bdf1b2580e16ba406c6e80dfaee87a167ecedea69d5e87d1f64ec6899a8279727cb834d96d71dcbaed52285c6f35603486434ddaf2903b4a53483ab677ac8f559edbb766252cf7c4a5beb166b8b19a006ed5e830d5dcf0938741a6e9a2421cf571c3eb7476d862a7eabe4c46d05a56b42bf5a5d37f6365227a1aecf4e2c1ddceae279e008ce8f13d29155228c98aa5037e9253b7a6c00d82336eb8ff459aa9427422d60b77867bdcf722ffc62b967,0x9bd97a9f4929182570f33ad0e155d8cb28fdbc013fdcc646425017c50c9244561fec8adf0f2b975e412a0f7edb9d64a8a4313ce54a447525d4e052429162be836ba0045119698258b9351147996fe88e23a663b79e9e9e018a4a3b4b53d8f1cc5d9670f1782084964303dcdc737563a5a2f6ffb6a77f95b97870596db0e67871a11bd86650c9c68dcd2bf66cadc9b30dfccea917a2549316e2cd25f2ec4403f64d6d307b0b473b01c501b7223215c2cf7aab13c712c1e53b7ef8353858656b83479826a36b1290224bbd9ca34dbabecc6b040fa0337959d60e2fe4f4872be5bca19586670abe054a3c994e221c85feb51b5f3bd42eca026a9450688bd872cd1cb363143df826fd68318c6aa6c9d9d075e196b653798fa7659f00097865e61c5a8b1081d9c3f81a46172c0c90b54a637e5dd83d2bed99423958258243b5b3c8ebcfa613c808c5dc6ffd5f82cf87d15e47b4af500e5d170983851a3024d18a7cdf9931b771c3eee0029563bcd7772c40c21d22e7066476edc5468927fee8c7e442b2d5f1f56577c7064754a23fe8539e3b63ca4cfc2bd246c9bb,0xdfb0bdae2a0bf3c59caa16f4b4ff390f93b6a75b9bed5b656ae5a1cf78d19a0a81f5443a420e234414f41570da518edf3c422f02a2bee1c8223e0219bcffb99a8450d817a6f5937db6e01f642ede1946e8063880391542b011d79400c04e6f18f8e0f726880eb34c927d16a8df79912604f3bbbed17bb3e3105fa250012cb8fff134368d39261d9032dad43488061098e95e2668a27633606e887acecae9a572f2b78bf9c2cf55206ba6734a5fa39f8d94def06e3b5d4a2dd1d0189d7daec56c5a6db0a226d326734af8593ac252df0bfa1620ecb82314174500e8d4b6c81f5e36b826307081e9f2500bf0cfba290233c3f051dcd56ff4eebdb2d3a1b30b190e99da594ad7955ee8081e336c535ce4510bc34e7e9e5c0b8a011dd4c3e7748cff200b0669231b267f276543ee1e24664090e0eb7a989a011330fa6950712c6d1ec82a6a83b0863832fb4755a76d5633a6806ded9b21b04c7ab78cc92c0e767db5d8fb13adf5e41b8eaf6a3476f19e2a0ef56c74b8ba99473ea079991a1,0x105404273c0ccf349b9a803f32cdb6e7a3c024a8dbdf6b00a24e4d05d587628e9cc16f537a075f3666477ce79720dc6c457fd15d02de92ca88fc3dd54cbab6457c9ec389164f393ac3414b43c6c3f6ad60406d53a770306dff19661bf9d4c328835ca4ed2a3f46da7e4196fe75df5ab2679fe01b9316fa07bf7aabf1d3c1094e69e505e49c6f6c69b2d2b28285b5d4c8f1957fc4c096b9bc5fd1674d2fd019cf8d0e7e06f55a067a15db46494043f8e651a007f6bedf031a7fb4e6b6ca8c5029ad16fd28878e84b47c05820ce439491e93544d546f584016ee534d23f6d384a7dbccf47de542f18b0f49d1f158c5d866f9457bf39942957691a33679312940ca412d,0x101009ee80008892eb01756f84e5625a543b61e7060cea8843f05ede88f4f8423b12508e858d327173cbc3c1bee63d7e65e1399b26eaf93798dd2f89c625aed9414458f8884ca5eda687b7fb4f4aa57eb26192ed307bc7086b00667bd73cbc84d6c1d1b36d57f130b24ef9eeea6e40ade878f8b2c431e0c490fd5d926829159e212995eca6a0217e163a8f2f3a842cdae22a63d279082a2241d553f4054c109b2182557bfb23f31f795723814caa09e33e2bdd00d867711fa3024ddfb125cf30268646d560da522d036bc3d6e24f3da88fa70fdf76e6f30ebce58101fea3f233ed0144b72b196f46650f3f5431e464aeda17de0436ace401925,0x35ab34f1f0f1eb730d1631464446b3213d502238ceffe348b87a7d77a66c240dd643de2886cdedae147ed21515c01b299ec4d39cecd5d103207df5c1df1d85c13b641a6497fb0dc3f179a00e4b65fa32e085564362480a62254511761b10e6aad1e41d07d920a000792827107bdbbd941b1a9a95b4d2fd9669ba72e9d0be63558820ea0342d7192743324976f58b54b61f05f2702a543911eaea6febf277fc7393d875840153c32d934932afd4fd3002a03e0fcc437c42740cf76755c4cc3718c120e3b3d05343107036d5b62b0c6801d01a534f41ece0af028be64d529d12aeed577eff2ee0a66ef48bfd979f36b90ea23a5debaf6bdc57cb5ac7b9ed208989a59a18a145945f448f9797707c1edbf8369b454c82b320e9559e5ff7e5d2486c4f4dc9932b424e0a34fbb7f1320abb64eb30f0c30ced56b62f1374735e812dd12f037cb113910302ccb9dff122b2e7df2f7ffcd7a6e77628a761bcb34104fce97a534378876f5aa0abfd05d4193,0x19652293ffc8461bb68a5cc7485dde8b9a9c9315e01b0614c75c772ff7b3d4fcd53e504e35482f6c894526515529f4ccb2c20adcd2cd81dc89d460a3931db3128a4ca567bef70129457869711a6e69c36aee7a6a44526096abb1cf97badd28bb32366f0de9046b255da9f6747b5f643e2e6fc7cd691c5d506dcd3ea674f91aaa2a337b76e75e296691796ff5493e435631b500213997cd701e0e378b06e05b929d3236bc79977b12c16a1ab0c3e29c62d7545e7f663427dedd05f786016b2edfdb438f4ebfc1ce1f0bba6075c441dd2942e6c0fc0c78986007d33f38c7933ed6cd2d89eaa0533dee5a7ec7aef11a,0x4b2c75bfb6248306935d251f20b4efd40c261950cb68545d795d32bf77b4f20f6e5c6596b06c112804441bab4c65955a66534d3bd2d26a49876218b015c55ed227761048c7d802e13fa34a11b973737524b380b1ebb50cf95955e376b1227415fbbfc082c63f035e87711ff0532b5a318fae57f5b94220af904cc14431cfa17a9afb417694e5ff7b5ad5c6c4c47d721411f05498c610d8e841cd4831d1e6273d8662661949a200d3c5ffe58adb646305c24a64a3a530693c1d9b1d41cef7c4485224a7f9423f049883857f7e62554611a2ea09d03620f40d382c4bfa17c9b0d0f1e7d3915776e5bdaaf93f69289996dd6731a2473133ce54c4983814fef202603a6e57577ef55fddf7a87ab8abde98ada4dd466a2161bc7b5ada1655d7f2d924d9dacf51a414ca45efd1c7bb79f875f25e9be8c242f92709f7c6e3b1838a6a95cf1cc21b8c22a800bbdce4ed6c9b80934a7ca3fade784eda0ffddd1462106dd4237c4430c37e995781e0d6f8993,0x7d442ced025f84a001d16de16a352a7afbd4be8f7ed3d7fe86a487d65860fa091c83447014d3ee25602b0e3679764197e9ef02be7a0431fde07af1d2198407cc8166e40eb68fcd50cc04396db296821858e252baab62e66ec86c1a4a526b9cf03400773f795acb00f1ecae989d398d490b02439815e7731c61918a2fb3092ded4a9bd692ea60ddf62eed1563b415622177887a9791506ed762eaa5887f5c166d53d86f4059f0918238646882a423a9e7333504881e2c29c74ee56e166fbc820887a9bb33cddc41d81d341ed7470f7df7e649da16318684b60a2575db030a460e862c0eeadcaa9a832fecbae1f792ff427e1eb1d80c60bd946977927,0x4eb028c872638502b65a2768aaedbe72212fed67b52706ac907f8a5461de5d1bb5dc3e594d7b52300deab9ec1e12b9d94184f7c7854126741ca32179ade91bf42f89c389ae4bf898ed2bab5190a145f134ab3e05fc88d2c568295c5f5f90e828c65daefa5c1404da508cb7350c5bc07e8ba769a2ae041f5fd03baba1500906a41286a46a9faf0713e9f46abcbf2100cd208b260672f628376ee2317108dd93123b192d640b886575964efec873056b1b3ef34db97435cd84996bb74f03980c571d5ed16f376e68d40eca3ca8751519e0e5dfde1abc37b40c5374ead0640376cdfbef32efcbf107b58010ed3ff19284d2adbb4080e6556d419b4b1e5c8aba427b8bc8ee820a1fc0b7b763967fd83d1e6cc0f57ffc98acadaea1b5315093d641685a6ee07565d93994ff5a3f64a52b9a1c09f6c85a5b54110894a409173664153a94a2d821e20a346d072759dee31e261cc8b4757306124fdee68dd165919a114b7dbbf9aaa7b15335f23c3d4993,0x77abcf56262f49f81fb32ad6c6d8db3797f50fe70ba2505fd6372cd04204721b62915ca34dd491cbb28f993c3f393550056e2969b0b1012a38b12acbf3066ea152197c3786ad175a7d9f6d85b7159fc905f7ce220a2f01faad81d84dcb5b5fca2db6c4733291760add488f5edda580b723b16f83a5d9d229b29de4cec96fec36089542ed2096b0a199d0296159e0ccf3c98f73665c88cd6fc90c76b43d50bf485e4e4de35e5ab1dfce86fba597e8070ae2b9c3fd8812e62ec9f1dfa6041d28c5ba673534e424085428a81d9a62371795fe022cd7ac3a184426a681cad33ce6e046603d4792d2b5cde98209d6872bcc3956c59acda3e1118d832da7d877ff9595bb64579301721aebfa410bf938],
+  [0x33225da63e07597e705ddd39588bb3a47023aee872f22a38f6a9b8b1f8d80bdb796476e7da27805eb5ee4539964e77cc9b0d550bbf5b71976d898cb3231adc70d444cd3f5ed7ed698766db52f40c75beeda78a710603359708a962284e42591c173168f54dd449037e6e985e23bb062083835efefd031b6210f70f5480063b763f521ae1950ef1a948594389970802fae40f7f5f020918587568a36a67b2657aaf2735e456866e1ed1480eb7b1665475ad468df,0x17db7b94d891268ffe9df0fcebba325786cd91f76edb46b70969e5127d2a1a89324a8f9174923fd334560a4bae14d3e343c2c7fc974f2f40ea58f547e390f28fae5c4656de8793704cbd2db0707dd9bef3241f82d3cb8b885dfd137dcee26fe8f4ce74d1b8a308c338928b2db610cb40e87a4dded68a78b6eaf8d0783894f43ccc92ba68b10d4a981d1230021598ab1e0de5ecefac19403b2491b22a49591fbee421e8cf,0x154f9a1b4079f423780f5e20ea8617afa86804b0dd7d4ab7772cec28976e456f857ea75633ad70f5510f8abb48876e5c1568ebe151048984b6520c26184f64d5dca42e3e9dabc3697bcb24edf8152d9fa07afae6dee69d76fa8cdecfce6e05d46f758f8d3c816b3c4c682b002637072c33f35d6c9f9d7c022bbee62b90e7e2cb2e60fc2678c8fb870329914fcf447442d6d10ca906b1bb1ace051c1cbeb41b12131ff7b705f0528a2ca272fed7572d2ff0ca71915050e3,0x4556f76350d90ba04e3264242b6145ef92414387ba944c2020fa5725cb6b3ae7d9ee7ccfa856a19e338d27101bfbc32821a7f54bd53136b25600789b689a5276da337a94f2f06ef3f46bc87307bcff45d529c3cb647c613d9d76631a8a1b295d4fa2f55afdee90c57b51936de6cc573895d975480b2dfb57cb976eea41326913cb6a8c9684d1eb4c5e0cf7f811643594cb20fb64996dc21015263b3755f04788c32a55e19e56f5b27146aad708f4c90e44bb75676a96877cc56f9a0826676fbbe8de2111fd5d22409eb15a05362e5a276c58a22283285af79e7147001a1e65f7110e,0x1e742a364a05f8bb513c375ab81029a5af3897a72ac0ef284d406a2f779ed3b0c3475582d4128430459004118dccfa8773d773ee163256693f5167d799966caec1527dfb5fce1d4fe90295c36aeac4f48b7e584ace664d8af0867960180d40a2225e69004d93bc340d890866076a95d052ad8791f4027f2513d1b9ff1745fe002ec27df1991040bb3b19e8a56079d9fd9f0d68e39649b96cf3220020d1e953697582652d144fa73c157219a358ec66da4f29f9001fa985860a9bbb40d94a35b3c9be500dd77cf981787f5df08e812799547b66d09b685de0fdcd3af411239672a4492d5fa62da2e0f3c3b69b0d5874aef176509f580cc50850c055c556ceb94dfe7f4dbf3e97ee39acd3d8138,0x2f35ccd236b1c785e6992a6254bd9664b0ede823381264eb2e63a8527d67d3e1bd53a38b51fe9d751e1b7719d773e354551a21407b57a5bba41bb2eb045fb6375301b2c2ddc4e29e8179695b1d5f3c47d2659f67f43db551b1b49f491e953ea2f82cf72844febf17df6c9ebf0ceaa5b1bbd4b75ada0b4f93d16d09c77fd58761c9b223891e90f4d40148b7cf057e3485e1b279d331d1eb49004187e215a65ed83a2e49f6bf7a8562b5cf66a8c37547e5b9a50ae158c247e134f32e8122d434a39e5549de5cd6e912105a0b3913bd764f316b73b6da2e82c4fe8ef6481ec528edfc450098ff3ce4745f5c48bedc0b49bb0196783487580ff12c891f2c6aec7af2ff8f46da385ee57fc4760e1265c5cbf81342c868bc3f8f52ef9696cd397a7b42594c,0x80d632c1e7e4acaf3f2819c9e14ef17000fdb954eec584047f472e3460a3730a78a77c15683e40c64613d6471a289ef5ceb1f76367bbdcba170ca75b3d12f36781c5977ef4db796ea380aa3f278b0dda51e25b515eb127e51f592fc8c80048baa10694f9948b55dd556eb924b6cbd1acdfccfaafb169bfd6a9ab30c31c94ab76dd1ea46db55d6200b9f7a1ae11a5da9ea5158837867db656c9b4664cd73b5bd0d05b3bdfbf4349468d2cdb38b9b02db8bbab000dd13a70082913236cfe1daf30d885e68d509164502ee539bd363a0c33b1c7b87b41de143328dc2f1a9bdc38a10d,0x2f36219a661fe2d9b387b7faf856587f1a54f91c615c374db24159b4afa666200586201b6a84f86dbba84d5b2be9a0f0f015d6e0b6bc97fb9c335425706555eb6090aea71fd953b09a485e962815a386bae7ce24c410a26e08c2a1c29f6ddcd08de1e4bdf69dce78681713eb5664480b816eb139372764a7749b106ea17bc0a28a28e8f87f1343e07f2e4a11c78d900adcf876c68476cfb924a999a7cade6401a1742547946920bc11e876a2e12675389eaab85fef56fec68e8c3174cafe70a67e04203c80c651bab014d7fae1261b64ca79ea789410caafb215abba3a7c03d477ecd685fbd5250873572c139b0c72b96f04badc4461613d819e35be37b28a642a31a844cdc0bd665258739128c0927e046ef22f893e72cc3c600b62fcecb972514c,0x1a3707535a238447ac2398e20a55dbafc113548b7dcd35717e15910d86623a9812dcb82cc9d489586ba6f0d4a44eed1f41a7ce626cd9c415fc5b56fb4dbc5480538a4218f0d3ee2e51b48809cdb647a43fc0b98c2c3d5bb96a55aa9bfa69092bdb3d986740c74f355b2398992b998601e7f19948f86479ae39609178b5154240a36e58dadbbe1656ef38f5d801057b204739d45c8973d3ec8a810fcc92b8c1d747e4cb5061d48daa48f8c908d9520a17fbb3f10e0,0x1a59afc1613c0c1fad3374e67e459a33a213911cdb874a862441bb28c027de06d92b00a71546a392707a5d248add184d135264618c3f7b334436f8e91758b0ee111fb42b61debeb179dae78e9254dfc067776a9589764f2a530e0bed6b224723076be94aabf9d439d09cdc47e338ad485874d703ac42a8a140b9776ddd87b38d9ff54be730cbf3490cb96b5e7d7fa1f353a63f1f7733e70002c8a985e98f7764207bec2528cc7dfceaef7c6d94c97024173c58c39b3b72342742a6f151b77105e818ef,0x3935578cd2840b5eb5d031e513e2be13639f9768fa74678276e2212c56546c0898e55f94e08f88ead806630933d12d36559a5a461df203c5ee3eb95988828ef4d73a82de59255d3603f52e135c3b9031d3c4b66181c704626debbd793aaa82e6eea7989df9fe52ff9261d77f24535120aad3d0a5e4670c6042f9af91f85ebf978c1bf094a140ee98619604ec44dc7d6545192c1e4e9da12218e9e4841bac1d2eb551c2fc00f1729d6d281e08a8e81349ece6104b85b5569c2afc0a9e6bd990de0f0ef,0x35698b29c371e655d672fe7d5c47fa7a10ca42bebbb66682501377eacee31d8247eabd0184ea123e6bd78926bd5c20a8e8a3e8ac445c2667c58ba8699d62a3aaacc8b39d04e8fe306b,0x304f5b6ba0e6331d7c6ebd95fabde6c0c97d30de23756d616339c7ab6b846c44ae656dc1609c4be9b24c558c4b36015f6a85a17eac1724ab10dc5461c17c36db15b33d3affa23e806b,0x73bbc23fa592bde454d5180d9ef70ee4f75f0b8ff4db282b4056af7f3399f97160d4a403e9b4de1858b13428f51c2cda8ccd3cda232f7c02f81278d311539a53bf36d7221e49bc285e98a86f,0x1fd12aa2d4184609d26143ea58b784cbf84540b573af3cb9719d769fb76251222528c9843a7740846ca181b20d9660baa53755fd7f8f5663cd09e6871854b7f45309b0197c514bd84af6206f,0x117446089008cdd27468b5ed543bbd3828c22a651e9c2485ddc62a57a5bccc867c3484116a09ae157162f7568e871547fd1b0f35afc6bc5c86eb9acd6a49416efa4c8741e72af87b48e9995d5761bb9816daeb746a712b0298a383e63c9f5dfed62f41435f2d03f66cdefdf17895],
+  [0x70acfb105e2f238e9e24e0d148d336ba1b2de2a4abce38e08aef17db20cc274d7c688e1ec100957135d8c8f9e41325af4f1c3ae356f48a7be24ec8e53d06821ed4493e2be251345440725ccb5a92bf36840a94c2389bd5b6aae47f62b03f199539814ea1f3b71ebab6b481ec895,0x27417efeb50927d6749fd67c1516f252ab7ebc39905735180cdca788a4d6fbe43505210fe43dc5468842694eccaaca62bf7de7d69da73e39e1875783fdf48179c16a6e00d1c556ea44a5efb83cb9393dcdf7f89e4d41647cfc0dcabe48a82da474d88f5fac02b42ccc39336d309005b8831cc745a1339a8551433c0a5,0xa3101e3d6ae6ec1e18db561e52148774b9d354ad99cf07a6490d85dbe48447d37f8589591d32a921f56594bf17679bff229fead69e25d816ae87052919bea14c281053d0d1d45d684785632beb7473974f9822267287b,0x938fd9243b83d8f3cba358f12671c349029d41d56680fe5cd6444673b06aadefe1e45a2c7350a1bdca087a11f369d2c0f014d17183cd84680089e60fb32a488a20009332a4f003d033d1ad0bb631be556f12e08f5f87b,0xc12294afe35f59e8195933dd42869631fbd30fca603f9cfa854e0ddd87c7531766584d18762cc3a0d071630a461f99defe637fc5630f4562e504f6b9d7a3ae995ce033ea667ce6c0fd55087a8ae677da48446057dfa89ff52b4f255f3665d6410d6900b15ad6cd40edcf6d1addaa6da0072a74199cb3e6d6a2fbc0a5,0x29392a10c01efdc52df2f846ec0a3ae45ac1690e247d1f14b4c373f2499b6d01596cc1919b65f4845186ffda54947b019ef78415a031da379471c67f710ee34501166c80d782e38ca06456fde3c06449383ad48f6007b,0xb553dcdb601a05b10934242650ecb02377f71442d5729ecb0239036b5279030d280ef73b66738b092a2ac81e4daa4f76135fe2d36f50b2945b05b08c604a7732b49151e0ee5e8cc7646914fed0fe8e2707e0cd03787b,0x1deaf984a1b72018cf4529d2c494b7aaf26198cdea92cd4ebd8a6eb75c628219982817dd09b2c161292a022cafdb519f40193a2e79c5cc77976b5d27c67f5894b2e393bb5be736f95a26b67013b6c4b3dc7709737545b6f08e4a511e0d3e5f3ac78bbcede463701a712b693eff5a3dfefbcda29002c776f90099bb0a5,0x11980d3920842fb9bb0f39cda6de6ec93bcf50c4d8627e7ccf24db93d53e6b7bfc575a3fe12045c552a7490b1e2cc136de5983811a0a881a800bd177acb9ea6dc2f298233f86dbcb4436d992d3a391c0f93e088d79aa241249459fa2fb64000c58480e5a135ab1e1090,0x3c248cac915d00cc80a1c440c4c974a4cc56f0261cd25595b9db0047005067411b1631dd7ca5404b0f5690267471861040789b98d85951448eca5c3a35244c50961e7f663b95833f69f2742ae5200d777ffa764736c5ea75c93a1f694c4b115cadac0e99b67ef309587750e7c0e9a9cceec80164948c9fd74b85a1b29fc77de43fbd07d7f880351f7eb50acf9a5b0f0ca43b829052bf290c3,0x2982dd86679f6b28cea04655afe522c7d233e3956434d49b6e0bd0a1b3db613f404aefaed93110c489ef3481eea5cc5533c1bc18e560a5b65e75218bed31f674c97c58dd889aa3fa963e410d83e0f68cb7d9fd3a86cdd3c88ca27f5b2bdb76737e997d9b08c,0x2b52ca227005068fe8da1dddd486e276690fdbcac9e15ccf16209361d8ac29135b4ae51297c15b7fae51373f83dd4cbc5ecdf3132243a734579d11edbf7f29ebb083c2476dc2aa135a8c274a1b8fabd75732c182b6d271458674a5352629e01b7c1aff79ee31adfbc9549de08fa17f013120c1609d,0x9edffaafdbd748d6ef9e7eb22d8ae103fc17be3e80335d969b68306318294a538a74cefc44bafbc4254eeb58713641624040c8fcb9dd96f7490011a2d06bab03f73065722ed9f0174980a63f65b987b024d4cdea390246e0564a3b1ee08fc6f5088,0x31c88af87f1360b5b4e09606452573aefd08dd6acc63eaf1b77290eb09d6f468168c0aab8ffa73727c3ebbe2eae919ec385fbfb7dc5d18772c635b37d833e90835ce5497907dbb2856079d8528cdeec6ca45c15bb4fac5ab242558e1741f9dd856564f6fbbaf9d19bd548dccfb95f4570615af89d,0x1bb7e95d4ba723e92463460595ebebd97fa02ebcbc3a7a42442b3a6434af8350c9abc370262d9ebf391063a4c861435829ed439425a03ab4ef1d73d4922bf006a4191cf4fbc994b3dd1786a737fa24851e15c08d19f306808acd1f269a1ee5ce0746bcd27a8f6695daa0bf43007e052769d466e701d92d80facc9a7805b7ca183464ad0b5b6a6abdb6309166a1626c303a972e43c300260c3,0xcd535586c9f106af46983ca323cd8b94a889a2717165b03f18e6ec5b267ecd70b2c2973acb91266a49ec1c56e301c78ee33a457d4ce673e36489b6e7d9c3f0d9096d608357ee2fc6c3a79eb81e9d210af711f0426f8b542a9f1a30a64c11929e0d1f9877b13c4ab1757f8e8d895],
+  [0x13cf2920ea171f98d93c955ae6e6b9cfe5bc2495f41860def46fb06b9644545d7157408176639feb2e682d33d96d8c8172dd2b22744e03bbdf9e7a8e6bdead6fa200bc20a94ed21797fc3deab74681cde0d7c8e4f184a39a345ca461b6154a13870ba7dd6ff8b2979417eb2808cbb89e1e85e840776583fc5daccacf6ba43ce019c2b5752985b20d1c16d7573bff063bd76b84b3f5adfc745af226158c8,0x1cef72e7c47370adcc80760309705af914165c3fe5c49782c55228c12c7662c821aaa22671b34233183d929b744a354e8b05ec71f26096842ca902fb88e8e4da4ca76ed79a79d4ae8490e9602ea29ae7267ed6136ea08e23bf3e9445cf0a985cdbcaf53c10edad290b9a119514dcaa1baee65478289e,0x5ec6549694380afbbe4123bd4fbfd4b47455414532b3e802839edf644f48fb9c0723972d0eccca54342802fb2b99c578459fe086d865fb8ac656b79287fcc49ad0d6859d301512bf6dd2854211e4b97a7035c62cc1cc746a0765c7313d00ba878e43eac9246668bff151958bd8a4b36f20db0fccbdee7358a9b8f1db7a13e3ff50ab26529ac31e5aa83a843a5025bfe67d5b32281f85369c6a323f58c8,0x998caf6ad0dc93cfe32804577984ca1bbd8a62c9c8c609354a81c645b78f2bd05a02f4238db383a6d96dcc267ff1deef44e0f4bd2e572e71e5e79e9368c60963888c098b2b1f070966fcdb74bda4a8a2c26937b0f52d89ea956d081,0x233678da96756c465914028e793fedd4baa36a613b500ba5460a50968c8c4b1de95bc287293094c5d412f05037f92c504cee8c95f1f2f6576dbee816c0fb0c2ba508cfa9a7a88f071eb6024e89bdc57cad5e35f24fa809bb8ff8add51009cffc3f207c9c491e4e7c19b083c12518970784fe3efe585bae9cc0d8d89d068336bbe14d0813ab822cb28386c4bba1b07952fe26f85ebece4a7775c5ed18c8,0x4f4dc8fd3f72e0a8897daa548acef78c8039fb77f855ba9009d6d3a0296f3958c7686fa360cc81056255b1b930ba876804847d94f9a64f5dae0b7fa3e4c664efd9f548c7a7f5d15e1298b56e04061945e6bc144b3a67298bc1579de6fe8c55d691932fdf3f65932e091,0x16e6e9938ab1a0005463eb1de8bc0eab83e8c37fb2b9cffed1b72583e9964198cddb357d00007bf52dac1b17069acf266874a429bc0c2a2d9312f2cfed6c2119e0b90a8dbee04b14022449687fc7edb96d854d8a1626774670895c39776ca9a8fa9437bb9860b9c6a3b839a84895,0x178bd0d89f6bd040246ae1d5f3f81932467770ddf8f7211b0883c06f1331b62af5e2d999311bff870ce9142f6d2c5aecf2df23d1cc2e3a9e0af55257643b64d7d41be9d816a05d7e40740ddbf3d7502012deae1c1c6515e968ab377aa2375b3098ed2ca9dd21dc4b60e7212ac895,0x260b2f1618c9e84cfb87a943ea30f06c7d23de5a35218afe942fb8e8824f183f582fd404fa56c8b16484d7eccf78e51504941ad5886c27c94a6e291e8440ecd05a018fbf3b2fb07d0b50ee64617e3cd0087bb31971a387696f59ab110d974ba901fbe1672ec3846e9425c022095,0xdd38abff175fe9a0b9451a9997e51c28a9c9c853172b6961cea1cece79abc9ac38155316b5276897b8fc436ba5d5eabfe39f4cf28aaa7406b53d16d7d8977a5e313ec1a3fbd0a8c394f34f0519edf3f885f96bb08ea9a54598a29439fdde61d7d6782123a8760792ffce9ca1011fdf4b784f102491de61a998653452e1c89aa33d3565323edf90e0b6c88814e56d37a078b08be,0x34edd69367451cd987d487198f0346ea3c2a63812815b27e6f53f905d483dff21cea369c99607e95ac6406ed10049fefde5c0c941aa71f08c3b24cf0cae9e1aea59236e077f644d256dd253c75161ab0949038a7078ca76d349b68a04fe716d5a5239193ffaca9104ffe8093,0xe58f208abfdc445dd547074d98e9d4ef8d70f439bd55b0be5629af8359651566cbbcf0c096c0ecaf6e23dffb2ddb841f6721a838055b48b1f0e37b60bc755301992acc5def502071549d46494e4cf4bff63be3742b5e7661162bfd5f195aadb0065ae04471941bdaa8b80f27965f6748b05177b610d2c72165143acfb63965930f3cf56b74ed4caf0e404ac7b64acd610ad88be,0x2ebbba4cc6877f00e7615a61558acfa78f9163a4c1a630c213641316c4a271cfec14d52cd45c202cb8aad17876edb67177c8564df7f4deab606c68a054b15cdb1836df2efa3ad8797c51dcfee84e8104ed14d0facb485170287f,0x288fc89a4ab02cfc9f5d900913b9c9fb7401aa5e3abdfd4577aef6405116f88000951fd05ae94b7c73743c9a0f172443ac7f242e108e7436ac3f061c8905183fdd2ba0248d0171f801437b11d5ae3433969e7cbd6c54bc14b475e40c085d42408c0fdd9952d9e88f,0x167049b8387f5e75d8a3f3cd8436020926aa8d6d5992a6cfbeda2944529577b8aaf98ad78638d8bfb7953d6a2b77dbc081b28a257e4a0f4a8c023c6683e10b280def5770a6c8373807ddcdbf65df14dd8ed681ec7f5d87c67370db939dbc73c2cb672407c342c535bb0248894,0xadc6bb3c439cb8ad077a6f78d49beafc3907bfd2003c8fc65ce4fb103121ed51c7199075de06cfd7185d0b43b9136be8798306f2d9f12edce76477c618bfda85172c580cd16e2edec160641be968fe454dfc38864b6cda481d875f6715739dab79ff8ea1e8532328a4bb39b1350304da3a82135a6f154395b95f8f128c5f92cd76e4d710d3225b60ccf8bf67b00956611828be],
+  [0x39941b1418d8bb6a8e4e3c06519090a5586deef8357fd3171fd479c1c32443697096ec86c1f2f1bd177dacd970d3a01e5590bc8aa78c658e8aca1ad6a1e6800f686489e6464e03010ff0298f0456003f33047f23446ed0f04d10a97f5d1e1031fada35811dc4c7be414e553cf2fb34052dec64380470925c89d900737006bb3e8025d4ced8b159c255d1bf7a0456c08c2569ac83abf7a90c3,0x12f325f721894fa33622f2e867e02001642c5e2fcaca439e4098ebdb74cf282007b6302a39771ea73c9219c1fbc0df71a6e71995416948a9a5928694b9ed64fb2c4d63e3213cfc517ef8a8c61c486d909910514f6658cae07db94930a096f18b521d68879601c461090,0x39946ef859041581331a2474494f79834f3e95bd54f1c8fc3b4d74f3d6ee086d82dc2b7169697eeaf26e5dec3f4df77cdf7c5de1ba9624b901fe4bc1bbf507a120191999ebeb090b02ba45de9cc42000a704f23a7fb41a6b3701e073a9d5206cbf1f6caeb097354d517a98f391ba2cde5d534b621bd598db997b07565608869689614c7bf94cea45d6a44a44b1e8a34d6e6d90232670e90c3,0x6942280776c37c0dd9327363d97d88b2b79cdd523bb43ce7b7eb78a3e7b45324eb189bb62fca4c92d2c2fc74a8e1fbd96b0953a630f268ae0af9a01b0a7f2bd37d110351b07edd4d3880634f9d520f3f4c06d2b56528386e372661190af79d784f61130d2a8453bb5cf08a32e638d027691f38489d,0x3a7955f7ed8f82bb20ff7b7a7873f371aee64a2a9bffdecaa2abe458390df0adfe64b2272f93626bf6f746d31c36903d1d97c0f8e1a5c1e615f620b5a85e0a9d69ba2f6ac7b3d91c46247d1df56e6acb700b3ca61b1723f5b06490b1778785237dd1c49083a0610df59758d1629c4359b0819dedc63d201fd68582d202109282907669913af9d9341a3743a7ae920aa605d61efb3555290c3,0x1abce5d298ddf80bbff35640bd315f72880148de7f6b086f54a1fe100d714ef192354a9738866de5f7298f42c6f91e3845880125e95b4e96002d23c69197aa67ae49830778dcea0d71f6f14e4fd6c32d26ecb20ad4ea12f741915ac18c107f0fd21060930f50a5d537f745d8872e1fc1ec91a4889d,0x84ab6e18adaf231a48c7322f9a0509e2c3fc311dbdeb63da959aef600d347edf9023ebdfa275da0ff4cdbbfb218b3f8cfb40fd7115ea2087e5a7e777c5d5a405295c97dd05427d3da8c2883242f39b91239a3597de30c5a923c01664c17161070578efb08c,0x8b0ee373d382dec75c69d46e2cec345374a8abb6b84e817f61f8130032cb595a3b247c752a3e1022faa6ad6990c5f159eb643532644e764f60f793cba2ef8672dd51196dd095751d3e26c5c114c40c17a6e31a6dea048a7242ac74c73f52b26f5088,0x16e6ea107e17ce8294217748a5a971404d78e1020b03f33f116339f35d7cd2dc24ef418a1975757c5fcb103936c3d172205fbcc2cfbdf84fe3ea64c7a6b180823fb2b1ef49f2ed33b060750bc1dcf8f1f4829b72d408ba0afbffec3a598318b19658558c8a0ff43f0ad95f884895,0x1cbb1293c93a1b61f8ea63d6a76b6061dc8c2005b52f6226f88abd994887992dd9f111febf45b85d53d3b27cd4190f84f6c031cd47bfd83df722828eb27a6d28972ca094831447b656445b06f,0x193f569a0d648d82809a43c8aa6ff17519e6f9c80a5dcf642cd8d8f5844dc31bf392218c334422bc4c98c608b9ac20c11e6c3c0053682e261dd3c64c7a22a4339dd0404bcb35de4111a38606f,0x70acfb105e307b0bf1ed5fa271f484010fa2ba8fec3859798025e3c94ccf98a005a548d5bf091c4ca7ff55ed3c6a7a0d3691de75f921b7beca67b1a8e49b88e717133d0faf59574f0b74265fa4ed6c0d115c4957db3c2b594229123caf240025d7f8ca7cbb385e2f1a49e46c895,0x10ab6613e03c2324048e1dd6aa863a35f99035a9793c9d9b21bbbfe4b2b18dc53ba7128e206e1a4e520a24ccbf6dc96f53310e4a8ae9d1dd8387585028690ed448c892d6a60dfe886b,0x20aa91e1da7cfdce6fdebf81d8386abc734dc4fba9635c0ea4c1835490b650ed77e832466957d319c922873b33d30e15282fed7c40cdd0c1d61079574fb20143b3a7129f1cda0006b,0x790e3638fe41f32410901d4212c9308a52346dd01c53e49f559c4373e23757bc18d845cce9840,0x2fee35fb0b65d93c758285ccb276f5c5a84338e0673ffc6b0375addf1a299ad9e0724aae02b7136a0890e64ff473f5398284e75ac054],
+  [0x4e9859556c62baff2cbb5c0975d0580ed89c1a773d696e67dd9798b0bc9c6fd242dec88309840,0xc8901bb641a072677b6f0a227f7cb178ba7ae5c33936e0801be974378c24660793ac575a854b6a9ff04ab451af252dee6ba78c50054,0x71daa21bfcca8dcb2f0fb944335552a799fa2469e97d19f38c2305a0e93af0d64995fc7cca040,0x541fce194d6b2aadd1dbfba43e7e713b6e1545ac1dc4eafc719c0fe3489e1808d299390f0efff0445d8efcee58f6af9b72fccf390054,0x8eaab0be752cdc6c10306c316c05164314be8cf1e5b5900c90a0ed802b1614369a0762499214354428f4ab048805507bb943110ec054,0x25d555b73ad6d119b2d99054fcbbdf3d9585800d155802ab78952d9fa05dd89851039c7bcd8611212681f4226d7a559caf3a037f67e7823c8247e53a274f0bdd938d8d920aefa451e06c,0x1dbfe02de9061d1f431dda24b487e1918cd6684db37b00cfcf4973925a6232834c2d7b029d8c488b15f203235de3f264c75ed259b53b5a07858,0xa7c90ca54a1f3c85c35c938307765b2e8df294ea143a9f4e530f4e6d2ddc63bb624c3725fe2aba12d8135eeac88678cf584f,0x285cd4cfb1fced7f54fe1fb37c89d18b6608749fa0d66f92015d032dcc958071bc0c8488d76963eb9310c727859f9965fc3c84bc082c990058,0x180b6621ce5bf76dab94a7242905e9e94dff56001ab657be95b64f481b132a21e9a7a626ad37cbe27b6b21a175be9d8dcca8209b66d20e547adc7f17b0b58c454fc38f56de2fef8ca86c,0xa06398f0b705324fa1d25fca1131beb057a1f71edc60e94e7652dae9e0396dca8afb799beafe03bf196aa8774a1b8f4d104f,0x84066ff956119bc82c005aed4de547fb507463566a4100b0b286b82c7684e22e9049e893844df712f6e3378e5dace57327525bab7bfea6d9e984d7489802a4d5f6db61f86c17ba63ea92606f,0x80cc483d7f31ae744dff280e8c460666fcf713dfff3a18725e5e257665b30891f3a89bdf3798b32137d5d58647cd126e2c8951b82327d89f01325a6fdc85f,0x8474ddd5194ee4f74f9c7243e930ec08ab3f0b01425c24923c47df218a762c00be589012c06a619ed8e7405597ecf32ec327c59393d0dad9eed0992366f85c0aae65e80635f956df5be0986f,0x2bf01393db9c625dd8d4860ee9b799655d4558c12b735a6dd3aba2553db622b0ffa426cbcb70d89fb3f3f9512dd62c24fab698d8880abd27b09b24a0526cd93ec6b064,0x1338128a1341bd80c0c2799ab8deaffca48abe2809c9353c0a0628e5948290c8c4a290b6c5dbd046a988c3a3f7fda8bd0523a762e3d073c7f008ab5ca2acba72e2daf2780439cc2889c8d686f],
+  [0x7e7ffce705c7294cf042ef080610d5116ff33b0a6bf48dc9df1b2f4ad07832194d240e89d0a86817c2a4ac6386792ef1197d7c26437998b878e4f00b8385f,0x53d7a46b6f54fb14bbe535bfd6919c7c9c0be14982f78ef0691e7f50c8aa580a08108cdc7bd5558634b2aedfa00d5da3d823570b1854,0x1406df0216cc168fc1352fc031afa703329fa3f5be64ef3e2e50361ca44a1c95988f8586b0f2cf4936344ab773988829553e96cc3ad20d6f6e096eb88e085f,0x49470413f965cbf9e5a030f6915fabb00e44a07d926db7c68d4a4a02dfda9a0fdc057f5497f5b9d4945ed9774904fad5758532bb66e395e8a7fd953d6c1c33d1eb064,0x1334f6eb5e58b97473f0ff140a9e1aebd4571e4d984a6dd6c17f01ab7c4ffd8de8e0ce2900e71ae5d558b50de5ea98cc99e4192fc7fc2a44f7c0bd407a42df33ca50de9857671779bd8dda86f,0x49470413f965cbf9e5a030f6915fabeeb86789e245fd5a8ece6c0e92cd645612da296f2ccafc8f95b1ba9ff130f711a54ab3e5716ff2a6b18f6d4b71fed53ccfeb064,0x1cccc51477889f1e03511da1134b1a17f2a5a3c8be3c3e87b146048b77f6a6a8e116351392486904a829c0a18566230540e199af3592599ff01a6612c438dadf056ecaf7a3331bea89819686f,0x17cdb467893b395634fad59c72655332fcd507f78ad57182d,0x137d4ddcb1fc8650546e80b2f7095acf599c5b9f372762d031050bae7b38dd1839,0x1f2f0f1b886e30a7f1203ca3384fdea3f4e2407741ca59ac941042a9cd916301839,0x21a2d774abeb8f5f6a309297127f78ff2141dcd8f8d463f8784e72135faf5bd030efb09625760d6db3d1a468849,0x5996bc7806d46319f106901c081e6320cacc97d150cedccd3e7d7888965224a719e3830a282e09819ab8afd62f3b605e984f,0x1125ca6a40a22492118ddda7a682336609892de37e54003eeedf82b8fad261a3551fe16e303f,0xb02d573080c18391c08a8c5f47b63f4a6a097aa2de8b6e7f6749ff4a3765cc330f1bfa8f83f,0x7cc55d5fb88c09425dc0e0b0061bf22af3ab9b9f3569abe662d13ecff84ce963a57f6763d7ad9f6a589e35ebe9a1a17b984f,0x447cd62f6792a3ef1cc062c516ae75eb71f890f0fd1fb83e2744b6833],
+  [0xde13e7b2c37416b512f748beca4776ca925fd5cb4556aaa71a22a013bd9eedc007f57b283f,0x16331a88a57d7ab6f0a443f8a0cf9de9ceeed16abaaae8d35c02d5be19175879558b63e4283f,0x61f58add534b871f8bca059948a3dacc2ef61c9a713a00413175659a8329a98b0abb8a7cb529ebef1bbeea908dfb17e0484f,0x114eb3747dcefd35df6da32955ec19c81dd1ed99d5011e1a9bc9bf046284d520156a7daecd6e537b6f3bd332b0f65384d,0x24066c9e4fc592cecb1f57ba0f7016b91fa62ba1f426fb949e20cbd50b0380d2c7a84fbdd39041,0x114d12f2d7ac69512137ffd63522a2c919af71ede570e50bbf036e9a4a710ac717e35d41d80574d4225fa2f8c7b2e504d,0xe1878932efc0901f8fd51c9e0a9a3772b2ee2939209f785a546f94c863f74a6d1d88eb57b9041,0x2ba763375f6ee3018a03af62b9407f3ddb8f357a2bfb19650b8d46c5479c9a87105309c0111d348809a956657978ab84d,0x94437b31feb5269e9bbfb0bda9ffabd6ef7f58ffbdca0789d639c321ca7738fef2c219801de6f4653e4a705f45611465b96dc81abe96fd19e7cb6652bdb8eab862,0x9767cb1af6586daebf39e9f6abf9561a52107ec463bc4b208b0afd164c817c8ea6fd5636e6c85dfe6dc457483b762eb2ad32c852,0x9fb9467e1588cbb1ec155a928658afcc5f558a1ecac4a645ed956f30e4b3b8716bebe536672c2c7c0024d49c3b1886ede51344f0d5c0599e91975eb0ff611ab062,0x2c7c812047c0a1df5acaefe6a99eb08d031a7763d3732cadfc4c93d6c0c2056f129d2d11d00b8ccc1a5d56604ddcbc15dca8c852,0x213b866993e58b0a092b2d76bc47b7420fc5d2a712f58ac65b14aa20fe56a0e75c2a6673a20a26e7a67d37703cc64c32c49b2eae8212c4c3b81de544ee7d6a4b862,0x977b8625a3ba9f59d273c6ddcf07113835f2e896be3388fcf43e7d49c0a1ed841e5c9128897b896d50efb4f5a9e448a93892b852,0x5d00f00f404678b45e6d4f16597e2d19ef362ffab764640c0f80fc821dc0e7a33dce6115da4ad042,0x21ea3d85e7d04867a4d3320d63670ddbef9aea492962ca765e8c9bc8f7ae9bb029823ebee4c920de7c1078ac1e0deef65a4abc052],
+  [0x12fa1d032cde27341e3939900e1fda7d3bd999580a7cc9f10395cdb8dd4a32cf5fd05d0d91af019415e6b6bdfa5f33dfe80f7c852,0x2024aeba503a05b13eca42db47a952f5daf3bc04a500611be9945467d1dd784b90b03a4a2b846abb1cd5a364fac53b7f875bb77940a6007652234807d7ccd4eb862,0x39e3376bdd99b946a656c243c83255ef360ad069acc8ade45071bdfaaaf8414e2d7b7f9397c0328e3a0b02f4638438c1a4abc052,0x2257a751ee678e052d91c5646a198188fe42d207eb3173e067a9b8901135e49ddca5db702ed5f42128c08d1d6efc0bbd1a20a5583ddb1c678ed365d636493cb862,0x1ec312ba3aa38d0aea8cf1db2d2a83ec27270c5ff9926eb91cbba419b9428c0eaa88907b7e31cae70c15fd59849,0x18165491acab16d1e59e26129f697d41c4b244932ff4c7f0a14e5261b01f66a7039,0x2927a33b9c8c39497260c7f13b151fb5adbfaac2c3b05814330b6a93bce971e2b9861d37f8fca2ed04a23731049,0x8002bef2d296b38128700580dc379ea36d9cf69b91131ebe5fde5cf91dc8ee2839,0x2ad7ab0c095cf39c20207a089fdb886fdbb858d0114d01f8532808b9bfdc7556d839da3c802343f97b514764849,0x54bd9fbf127efe0ac32248444ffc58b4e88e952f02bfe32c70bc2ab4a8e93fe039,0x1f319e8acd13f954b15f01a863b7e4c3a869ccae6d3fbd9f16cae9f7679231ba839,0xbac27260c0cd88f54cd36a12ef49e63eb99b0deab11a5e005379a453509601cac3a094fbed7c985c0858f64849,0x77db27940f6bc6bbc7d3f13371f36d456baf8777c04315f01b31509bb9c10a64df54bf3ed706fec93b915ade9b093e36104f,0x3c53f68b6ebbb60c8db76fa209ddffc3355cc7388459e2e2b1ec1135aa55578bbb1f294203f,0x1634ed21bc6651e14beaa41082ee4c0b6792206e9c4c87202a910f390a59e4d46d07860db83f,0x107689a656ab566b3fee23a1c9e9a11fb9e41c1f14730d2124933a5b370977de1894c63654ac310c4ad286bd0fdd3084d],
+  [0x3a270427089f5a3c6c007187b296fe93053784120be50117f6bbd3c30dcae0a15b303469adec567b14f43821912ac71a224b0d8affece733938c34356d09bfab862,0x348c616a223a0f4cd344ca86ccfd017cd0c4bbb1ead9302824d014b379232f013bcf5b022d4cc52829b16ef932cb601d7be45c852,0x396dd3522aa64f7298bce4e92cc79b0cd694f8ed011c33d5ccf3a058cfe351363ba9d06ca7fe9e8206e928185d9a57a38395c091860f6afa1e416b20d381b1ab062,0x3f3a1b701e8c470ecec2d1ec6d533c6f07e190681378319f1c3e565692bda480a7fa9343ff607256c9363cd4767d97795e3c0c852,0x4c5265fc5772a32c820150f020b35cf92f0a7b1ae7a69ed713f366642543faaa3cff1f2509f85fdaf5a17dd5782d61010c78aa3d54eff8602d2d63152fab9b4b862,0x5996bc7806d4631938b75a85e69491e91a9f844d6803f458a1ef7b1cd5162334c3a6d0ae3d1a31acc175ca1cef992f4bd04f,0x1125c5e977925d80aa183ffe8902e09b32bfc6d9abc5a8f290ce2c9de438fec09bbeb687283f,0xb02d0e3a1e3468866b719e76af87248c2484847245211834ce93ebd659b6d86c1b846bd303f,0x7cc55d5fb88c0941e3c93cdf5a68da1fbbf3043c02085182db2e155f6c1e71285fd7edc051cf43472c668e3b807ebc54904f,0x3f08e5d7b9c70845c147efff63be5f28d04f5ee1e23f641fbdc0be6033,0xde0f4c02e42fd0dc1f57bda7ac4a62345fb170eb3cb57ebed13d4703263900cd4128c8203f,0x163310d799e786e94aeec4b48978d2004da45ebba6266410bb35491cfe5824491e6f9cfae03f,0x61f58add534b871ed335b0153fa62008a021b6b5a39486809cababef03760c6a114416db88a21b917f9c02fff6f96e8bc04f,0x7dfe9118566dd79a082da47ebaf76db8624978e068ae715fc8d8831,0x625c0152e3b7c9e57469f07652165de16a97e5f45782a,0x25ab6979ae58643f34289c0614bab74efd71e651081de10893f0831],
+  [0x6371c4464f2d30b77178972594cf04943484a4efc5ba8c9776e1031,0x31bd1d331aa4e87fb96ab72792e87ecb840f9bc8c8a242dfba181d26d446afac191603c,0x63b50f796c17e7e3b488209d79d1f51f783025dd180813031f20831,0x4953cb8a7b27465bd4df82fe4f498dc713c3e2c5feb21dcfa3a42ef5228b7132970c03c,0x14b8e1b0ec26520b668d52f3dd6484d34a7be759ad92702ac3d875dfdaef1eee2f1003c,0x42ea4bbd1f95df1f5899f9248e7b41f6f62a34fbecddd5e37bc1d137612dd5bf748003c,0x7dfe916cfdef0d7d335843f5dc119821cf0a630cd55a63dd2409031,0x57167237a6cf3206ab9e97ef7bc5fd408b036961422a9d3b818f19349087f633807c03c,0xaa750fe2148a06d7418ae09791159c1c7dc5358e6ba0be334d11031,0x628f565bd1e71cc8301cd8b3b1ec5f732ece0b1cf93d13c4ec5135fa1bfb45dfeb6603c,0x1d30c94c5f86602f0360df9adb77cb72afe08603b42d73f9352e31e12c0829e17cabe8ac497f870332e3b3e1849,0x3fe7849310485959fc50a11cf6129358ecc48b5dc5ff272099c1e055976cb6dde10f06283e,0x1c9bb9d2353e9a81c0e6beac63cabed04491e618a85200e5d3379335ca5c30f7839,0x5b01195d07efc5301802f96619633bf32e5dead2cdb41db6c74a511c305118737b8b0b203e,0x34cab4640b5baf85434ed00aefa3e09b167faaae17ed43eef3fd360d680c94fa07efbcf3e3aa8275d1ed7b3e049,0x16d19acd1d1211516d82d6ce9b144d1767982efd3d4d6b62c1e71b832],
+  [0x177396c8c4a98326be32404984afe51416b22bcb205ae8309ae0386833,0x4445730b467403371cf170e31f110b4d08b86be145cc1b41d31824b8a68c04d0b8613a583e,0x13795d04ba1849549a6815252da5b446afc4137a6474ff3848a82b832,0xff2832b947b229cd5e4a2b5aff5a2938c392dfbbcdaeada376c691249721587039,0x44c93971bc227bc62530d3e56df98811c2cc3b94ab648c231963918b704697fcfa2768683e,0x219fb9e3b472502a6e884eb642215304e25fb7da0ba5fa2441d0249375f958d7e6a857f66c13932470bf39d2049,0x1b1c878b6a30c642db82da11c195b95e7ecf4a48fd0122e86fd0f94f6542e6d2cb5f1cbd27b7b91695d19a6a049,0x3aae70142a07e8e04f6fbf64881c5a543681fe8c90f1189c90260b732fb2f2b615d0cb303e,0x1af28ef66764c3e1a49860a9c4c31d838db0349291d1849b2758163503ec11a86fce2f77b30c9ed357dfbee2049,0x1531a5e10e55b5588bcfc231d366b03ad905dd4c250467b8b441d207ef95fb80efcf68703e,0x27f0c7434d6b09731deca918d3798a1a3ce26a75e270a58c39e99d00d5390ac30403ad7e2827e1413481177a049,0xf8a66862490d3053835023c44aa82d2727252f00847815c8171da7dc886bfe8039,0x3ab02a6dd39424b681c4c14895ab63e62c58aa43c6143a25ee9bb8ea70cea7c9ed22e0683e,0x4e705b92f0dd0a0d44e8d7df72cc2f90c6cbf5e36cdd8fa12d4b8ab833,0x5363a91f79a6877f71d33a39bebada56de5b25220e6a8abd85a817937249029a99dfee283e,0x76a881cc3c2118ee2d7426cf7d187c41b167479454a6db9a268fc032],
+  [0x55096754d6ddd818acb9769a5dfaeb094e3415357072c7ea7cdb0016e660a38f076b2b303e,0x2927a24eea460e62aa5213a6ee7fc0d67a7161f4f36ec8191a3078cbef09e90f73e0d44f9b46319907a98442049,0xff2818d54e0b9aa49b1c61af96db613b881385d5f92f0cf422f0779f3cc7d50039,0x1436ad72db322f3eef3471392070cc22a0e6937bed6583db40e243b7e246cd08c893ee283e,0x136c38550acef2144160af6c0ff14516a010b571a413e7576228fc032,0x21211f146ebad6d1ed8b1ebfa3e02bdbcb2b75c31aaa4750a5638af19349b960039,0x21d3f8eed9a58c507f446aca6b0ca1ca34fcdf2028,0xc0a0c199b5d7ca3d1305c3d210737df311adc55090fe8e5382f,0x623efb6fbbedb4934404b7fa344afd499deae659d829,0xc709220a4cfc959492c5c3da50fdb4087a15b144c58d6b2b02f,0x88af6d790037c21e8335e6984a7762f69e8f6347a829,0x79d9f7fbf5868978b4de5a822366c3484e46cb5ff40e23fb782f,0x628963db9c9d5d624f8fa5bd1bd35fdabae8f95b2829,0xb13c5d710d7490459dac1eeca2da5e24516561a631d22cf2f82f,0x35a40ac1c3b6117bd6adb924f9629e38af4639a06ae1dec6b02f,0x26b3b84d778123e93f4884eedbe21fd02c121d67020ebdb6fb51953db98836],
+  [0x802927bbe1653436c73f57a35178ea0071f7f4bf1525748847830,0x269a37af3fe9bab83bad26207edf38cf30815ccc62288478b8382bbb1d1036,0x2584b7f059c7fabab1e023dafe9fe8b0bae584734b05752657830,0x6093d942670635697ef11e6c9913e9bd949e7caec66b2fe322aea87c854836,0x882e25280728b38a680375d6c8ed046455d9484133b512bb07830,0x102a8a6207b1d152210d706a31076cf992f7820d50002a,0x1578f13c4a6b61ce7496de6f3d773b31fc685734124eed44bd7030,0xcbabe84fa1920f215c1686999613495f30e0e3ec351fec07d7830,0x5f91a25c68bca0b596c50239c91660a4635812899902ab4955cbf2f893c836,0x26abca4ce4d1d2bb4710071c6db45dcbc4516372048a3e2bd7030,0x8c2bf0709bdd9930a98504db7eb36b2507973324a8b9fe577da81356844836,0x101e554054d411f5b197cc22a0c2b060d54b04ff4ea82a,0x15fcc7ecffaff0881e1db6a344a5d97e716bb8435a6e85b0bbe830,0x101e554054d4710d43d512534b179e4ebb64cb76d2a02a,0x203411379aa6735300df57f08fd047d31e80d1365f16c6b93ae830,0x2151bb776907a41286583a14f402ebe39fdf85f53666ede8106830],
+  [0x8f827cc10d58479ef8b53623f9283f0ec82d2a40d22cb0dcf5884c35244036,0x255268f6cd2222737b4757b6b557cd1c4e2ddd0030e42b93ae830,0x203d5edcd46042fada70539ead4d5614403fb82028,0x21a12688d2a6e79ff883a89690fba2f0a9bb232028,0x29c4925143d303fc1d0b7ca35bb121eb4b2e212028],
+]
+
+set_option maxRecDepth 12000 in
+set_option maxHeartbeats 0 in
+private def pairCertificateBlocks33 : List (List ℕ) := [
+  [0x18080402000000200000000000000000000,0x180c06030180c06030180c06030180c0603,0x100804020100804020100c06030180c0603,0x10080402010080402010080402010080402,0x80402010080402010080402,0x48241209048240a08038180a07030180a04,0x68341a0d068341a0d068341a0d06024160a,0x783c1e0e068341a0d068341a0d068341a0d,0x804020100783c1e0f0783820100783c1e0f,0x704020100783c1e0f0783c1c100783c1c10,0x904422110783820100804020100783c1e0f,0x804020100783c1e0e0804020100a8542813,0xb0582c160b0582c160b0582c16070402010,0x6030180c0b0582c160b0582c160b0582c16,0x6030180c06030180c06030180c06030180c,0xb85c2e170b85c2e170b85c2e170b85c2e17],
+  [0x6030180c06030180c06030180c0b85c2e17,0x6030180c06030180c06030180c,0x1208c4422108803e1b0f074381b0d8683218,0x160ac562b158ac562a148a05027130944824,0x180bc5c2d160b0582c160bc5e2f178b85a2c,0x160ac562b150dc52361b0d46a34198c86231,0x1d0d46a34198c862301c8b8702d160b0582c,0x1f0a852361b0d86c361b0f47a3d1e0ec743a,0x2110482401f8fc7e3f1f104824120904803f,0x211048241209007e3e2110482401f8fc7c42,0x21904803f1f8f8844221104803f1f8fc7e3e,0x21134984b2512490482411c8e46229108643,0x279389c4e271389c4e271007e3f1f1088442,0x2793c9e4f2793c9e4f2793c9e4f2793c9e4f,0x28944a25128944a05028140a0502813c9e4f,0x29144a25128944a25128944a25128944a251],
+  [0x28140a0502a150a8542a14ca8542a150a853,0x29948a45229144a25128944a25128944a250,0x2a14ca4542a14ca4522a150a65229148a854,0x28140a8542a150a85429944a0502a150a654,0x28944a25128944a25128944a25128140a050,0x2a150a85429948a8542a150a65229144a251,0x29144a25128944a25028140a0542a150a853,0x29948a4522a14ca45229148a85329148a452,0x2c15cac552a940a8532a14ca45429948a454,0x2e16cb4592c960ae562c964b0572b154b259,0x29148a8542a14ca45229180be5f2f178ba5c,0x28140a0542a150a6542a150a6522a150a853,0x29948a45229148a65229148a45229144a251,0x2714ca65229948a45329148a45329148a452,0x271389c4e271389c4e271389c4e271389c4e,0x30984c26130984c26130984c261309389c4e],
+  [0x30984c26130984c26130984c26130984c261,0x271389c4e27184c26130984c26130984c261,0x4e271389c4e271389c4e,0x379bcdc6e369b0d66a349a0ce6632990c662,0x3e1ecf4793c1dcec753a9d4e874399c8e270,0x40a04fe7e3ea0100803e1ecfe7f3f9fcfc7d,0x4823d1c8e46a31168a44a210e8642a110682,0x4d264fc983e9f12e7b4b2592a9449a492290,0x542a14ea652a9146a250a813e9f4f275389b,0x572d166b3592c562b057ab95aac55aa952a8,0x5daed74b95c2dd6cb55aad566b258ac560af,0x5fafd7cbd5e2fd7ebe5eaf176bf5faf97abc,0x6432190c86431d8cc562b1188c36130982c0,0x6532994ca6532994ca6532592c964b2592c8,0x6733598ce673399ccd6632d94ca6532994ca,0x69349a4d268b45a2d168341a0d067b399cce],
+  [0x65b399acc65b2d96ce66b3196cb65b2da4d2,0x69b4da2d067b399acc6733598cb6733598cb,0x6e371b6da6cb71b8db6d365b0d76bb59aad4,0x743a1cee672b91c6e271385c2e06fb7dbcdd,0x75badd6ea6432190c774ba1d0e873b99cae8,0x65b2d96cd7633196cb65b2d94ca6532592c9,0x76b35d8cc66bb198cb66bb198cb65b35d8cc,0x6cb5daed66ab51a6f47a3cde4f1783bddccf,0x7abd5c6e271385c2e06fb7dbcdd6e371b6da,0x7c3e1f0f77b3e1f0f87bbd9eaf87c3e1eef6,0x72b91c8e472391f8fc7e3edf6fb7d3e9f4f9,0x73b95c8e473b95c8e47239dcae472391c8e7,0x80c0600ff7fbfdfeff7f3f58ee772b9dcae4,0x81c0e070381c0e07038140a0502814060301,0x8240603008241208ff7fbf9fafd7ebf60703,0x83416070281406030080c06010480c060104],
+  [0x7fbfdfcfd7ec26130883c1e0d0984c220f07,0x84c26130883c1a070281406030080c060104,0x8140a050280c060301803fdfeff7fbf9fb09,0x7ebf5fb098441e0f0783c1a070381c0e0703,0x80406010480c02090480c020904823fdfcfd,0x83426110783c1a0b098441e0f0682c160501,0x8542a05018040601047fbf9fafd84c220f07,0x8743a1b0c85c3a1d0d8642e150e87436190b,0x8d46631178b45a2b148a44e271288c46210f,0x8fc7a3b1c8dc6a33188bc6e35198c45e2d1b,0x834160b0883c1e0d0582c164b2491c8a4320,0x823f9fafd8441e0f068441e0f0682c220f07,0x9349a4d269349a4d269349a4d269349a0100,0x93c9e4d269349a4d269349a4d269349a4d26,0x93c9e4f2793c9e4f2793c9e4f2793c9e4f27,0x944a25128944a25128944a24f2793c9e4f27],
+  [0x94ca6532994ca25128944a25128944a25128,0x94ca6532994ca6532994ca6532994ca65329,0x95caa532994ca6532994ca6532994ca65329,0x96cb65b2d96cb65b2c964b2592c95cae572b,0x96cb65b2d96cb65b2d964b2592c964b65b2d,0x94ca65329944a25128944a25128944a25b2d,0x95caa5d2e95cae552e974ba532994ca65329,0x95cae552e974b6592c95cae552b95caa5d2b,0x95caa572b954ba5b2c964ae572a95cae552e,0x964b2512d964b25b2c964ae572a96cb2592b,0x96cb65b2d96cb65b2d96cb65b2d964b2592c,0x944a25128944a25128944a25128944b65b2d,0x94ca6532994ca6532994ca6532994ca65128,0x95cae572a95cae572b954ba532994ca65329,0x95cae572b954b65b2d96cb65b2c964b2592b,0x96cb6592c964b25b2d96cb65b2d964b2592c],
+  [0x974ba532994ca65128944a2512896cb65b2d,0x95caa5d2b954ba5d2b954ba5d2e95caa5d2e,0x954ae552e95caa5d2e95caa5d2e974b2572a,0x954ae552e964ae552b954ba572a974ba592b,0x99cca633099cce6531984be592c95caa592b,0x99cce6531984ea73399c4e26f369b4d66933,0x9c4de6d369acd275399cce271379b4da6b34,0x974ba83409fcfe7d3d9ecf2793b9d4e67338,0x964b2592b95cae552b95cae552e95cae572a,0x96cb2592c95cae572a95cae572a974b65b2d,0x96cb2592c96cb65b2c964b2572b95caa5b2d,0x974ba5d2e954ba5d2e974ba5328944a25b2d,0x954ba5d2e974aa552e954ba5d2a974ba5d2a,0x974ba552e974ba552a974aa5d2e954ba5d2e,0xa150a552a954ba552a974aa5d2e954aa5d2a,0xa150a8542a150a8542a150a8542a150a8542],
+  [0xa1d0e8743a1d0e8743a1d0e8542a150a8542,0xa1d0e8743a1d0e8743a1d0e8743a1d0e8743,0xa25128944a25128944a1d0e8743a1d0e8743,0xa25128944a25128944a25128944a25128944,0xa1d0e8743a1d0e8944a25128944a25128944,165699],
+]
+
+private def pairCertificateIndices33 : List (List ℕ) := [
+  [0x40303020100],
+  [0xf0f0e0e0e0e0e0d0c0b0a0908070605,0x110e0e100f0f0f],
+  [0x1d1d1d1d1d1c1b1a1918171615141312,0x2d2c2b2a292827262524232221201f1e,0x313030303030303030302f2e2e2e2e2e,0x322e2e2e2e2e2e2e2e2e2e2e2e2e2e],
+  [0x4241403f3e3d3c3b3a39383736353433,0x5251504f4e4d4c4b4a49484746454443,0x5e5e5e5e5e5d5c5b5a59585756555453,0x696867666564636261605f5e5e5e5e5e,0x797877767574737271706f6e6d6c6b6a,0x807f7f7f7f7f7f7f7f7f7f7e7d7c7b7a,0x83838382818181818181818181818181,0x8581818184838383838383838383],
+]
+
+private def squareCertificate33 (n j : ℕ) : ℕ :=
+  let indices := ((pairCertificateIndices33[n]?.getD [])[j / 256]?).getD 0
+  let block := tableBlock 0 pairCertificateBlocks33 (packedDigit 8 indices (j / 16 % 16))
+  tableBlock 0 pairCertificates33 (packedDigit 9 block (j % 16))
+
+private def checkSquare33 (n j : ℕ) : Bool :=
+  checkSparsePairs (complete33 n) (fun i => i % rank33Fast (n + 1)) (rank33Fast n) (complete33 (n + 1) j)
+    8 (packedPairRep n33PairRows) (squareCertificate33 n j)
+
+private theorem checkedPairsSquare33 (n : ℕ) (hn : n ≤ 3)
+    (hprod : ∀ a b, boundedWord 3 wordsN33 a * boundedWord 3 wordsN33 b =
+      boundedWord 3 wordsN33 (packedPairRep n33PairRows (a, b)).1 *
+        boundedWord 3 wordsN33 (packedPairRep n33PairRows (a, b)).2)
+    (hc : ∀ j < rank33 (n + 2), checkSquare33 n j = true) :
+    (diff33 n).comp (diff33 (n + 1)) = 0 := by
+  apply liftColumns_comp_eq_zero
+  intro i
+  rw [col33_eq (n + 1) (by omega) i, show col33 n = _ from funext (col33_eq n (by omega))]
+  have hcheck := hc i.val i.isLt
+  unfold checkSquare33 at hcheck
+  have hr : rank33Fast (n + 1) = rank33 (n + 1) := by interval_cases n <;> decide +kernel
+  have hs : rank33Fast n = rank33 n := by interval_cases n <;> decide +kernel
+  rw [hr, hs] at hcheck
+  exact freeLift_eq_zero_of_sparsePairs _ _ _ _ (boundedWord_mod 3 wordsN33)
+    _ (rank33_pos n (by omega)) (by interval_cases n <;> decide +kernel)
+    (fun i => by simp only [numberedRow, Nat.mod_mod])
+    _ 8 word33_central (packedPairRep n33PairRows) hprod _ hcheck
 
 set_option maxRecDepth 12000 in
 set_option maxHeartbeats 0 in
 private theorem solution_of_numeric_checks
     (hW32 : ∀ i < 16 * n32Coefficients.length, checkWordCoefficients wordsN32 n32Coefficients i = true)
-    (hW33 : ∀ i < 16 * n33Coefficients.length, checkWordCoefficients wordsN33 n33Coefficients i = true)
+    (hW33 : ∀ i < 16 * n33Coefficients.length, checkWordCode wordsN33 n33Coefficients i = true)
     (hR32 : ∀ i < 16 * n32PairRows.length, checkPairRepRow (checkBoundedProduct n32Coefficients 13) n32PairRows i = true)
-    (hR33 : ∀ i < 16 * n33PairRows.length, checkPairRepRow (checkBoundedProduct n33Coefficients 40) n33PairRows i = true)
+    (hR33 : ∀ i < 16 * n33PairRows.length, checkPairRepRow (checkPackedProduct n33Coefficients) n33PairRows i = true)
     (hS32 : ∀ n ≤ 4, support32 n) (hS33 : ∀ n ≤ 4, support33 n)
     (hQ32 : ∀ n ≤ 4, ∀ j < rank31 (n + 1), compareQuotient32 n j = true)
     (hQ33 : ∀ n ≤ 4, ∀ j < rank32 (n + 1), compareQuotient33 n j = true)
@@ -8274,55 +7449,91 @@ private theorem solution_of_numeric_checks
   · exact checkedSparseSquare rank32 complete32 _ (boundedWord_mod 2 wordsN32) 3 word32_central
       _ (checkedReps32 hW32 hR32) n (rank32_pos n (by omega)) (rank32_pos (n + 1) (by omega))
       _ _ (col32_eq n (by omega)) (col32_eq (n + 1) (by omega)) (hD32 n hn)
-  · exact checkedSparseSquare rank33 complete33 _ (boundedWord_mod 3 wordsN33) 8 word33_central
-      _ (checkedReps33 hW33 hR33) n (rank33_pos n (by omega)) (rank33_pos (n + 1) (by omega))
-      _ _ (col33_eq n (by omega)) (col33_eq (n + 1) (by omega)) (by interval_cases n <;> exact hD33 _ (by decide))
+  · exact checkedPairsSquare33 n hn (checkedReps33 hW33 hR33) (hD33 n hn)
 
 private theorem checkedRange (m : ℕ) (f : ℕ → Bool) (h : (List.range m).all f = true) :
     ∀ j < m, f j = true :=
   fun j hj => List.all_eq_true.mp h j (List.mem_range.mpr hj)
 
 
+private def degreeEnds33 (n : ℕ) : List ℕ :=
+  [[1], [6,14], [15,63,91], [20,140,308,364], [15,175,595,931,1001],
+    [6,126,686,1526,1946,2002]][n]?.getD []
+
+private theorem rowBlockStart33_mono (n : ℕ) : Monotone (rowBlockStart33 n) :=
+  fun _ _ h => Finset.sum_le_sum_of_subset (Finset.range_mono h)
+
+private theorem degreeEnds33_get (n : ℕ) (hn : n ≤ 5) (q : Fin (n + 1)) :
+    (degreeEnds33 n)[q.val]? = some (rowBlockStart33 n (q.val + 1)) := by
+  interval_cases n <;> fin_cases q <;> decide +kernel
+
+private def fastDegree33 (n j : ℕ) : ℕ :=
+  n - (degreeEnds33 n).findIdx (fun upper => decide (j < upper))
+
+private theorem fastDegree33_eq (n : ℕ) (hn : n ≤ 5) (j : Fin (rank33 n)) :
+    fastDegree33 n j.val = quotientDegree 8 rank32 n j := by
+  let q := (finSigmaFinEquiv.symm j).1
+  let p := (finSigmaFinEquiv.symm j).2
+  have hp : p.val < rowBlockSize33 n q.val := p.isLt
+  have hj := congrArg Fin.val (finSigmaFinEquiv.apply_symm_apply j)
+  rw [finSigmaFinEquiv_apply] at hj
+  change (∑ t : Fin q.val, rowBlockSize33 n t.val) + p.val = j.val at hj
+  rw [Fin.sum_univ_eq_sum_range] at hj
+  change rowBlockStart33 n q.val + p.val = j.val at hj
+  have hlen : (degreeEnds33 n).length = n + 1 := by interval_cases n <;> decide +kernel
+  have hget (t : ℕ) (ht : t < (degreeEnds33 n).length) :
+      (degreeEnds33 n)[t] = rowBlockStart33 n (t + 1) := by
+    have hh := degreeEnds33_get n hn ⟨t, hlen ▸ ht⟩
+    rw [List.getElem?_eq_getElem ht] at hh
+    exact Option.some.inj hh
+  have hq : q.val < (degreeEnds33 n).length := hlen.symm ▸ q.isLt
+  have hidx : (degreeEnds33 n).findIdx (fun upper => decide (j.val < upper)) = q.val := by
+    apply (List.findIdx_eq hq).mpr
+    constructor
+    · simp only [hget, decide_eq_true_eq]
+      have hsucc : rowBlockStart33 n (q.val + 1) = rowBlockStart33 n q.val + rowBlockSize33 n q.val :=
+        Finset.sum_range_succ _ _
+      rw [hsucc]
+      omega
+    · intro t ht
+      simp only [hget, decide_eq_false_iff_not]
+      have h := rowBlockStart33_mono n (show t + 1 ≤ q.val by omega)
+      omega
+  change n - _ = n - q.val
+  rw [hidx]
+
+private def checkFastSupport33 (n j : ℕ) : Bool :=
+  (rawCorrection33 n j).all fun t =>
+    decide (fastDegree33 n (t.1 % rank33Fast n) < fastDegree33 (n + 1) j)
+
+private theorem checkFastSupport33_eq (n : ℕ) (hn : n ≤ 4) (j : ℕ)
+    (hj : j < rank33 (n + 1)) :
+    checkFastSupport33 n j = checkCorrectionSupport 8 rank32 n rawCorrection33 j := by
+  have hr := rank33_pos n hn
+  have hfast : rank33Fast n = rank33 n := by interval_cases n <;> decide +kernel
+  rw [checkCorrectionSupport, dif_pos hj, dif_pos hr, checkFastSupport33, hfast]
+  apply congrArg ((rawCorrection33 n j).all)
+  funext t
+  change decide (fastDegree33 n (numberedRow hr t.1).val < fastDegree33 (n + 1) (⟨j, hj⟩ : Fin _).val) = _
+  rw [fastDegree33_eq n (by omega), fastDegree33_eq (n + 1) (by omega)]
+
 set_option maxRecDepth 18000 in
 set_option maxHeartbeats 0 in
 private theorem support33_checked (n : ℕ) (hn : n ≤ 4) : support33 n := by
+  intro j hj
+  rw [← checkFastSupport33_eq n hn j hj]
   interval_cases n
-  · apply checkedRangeFromBatches
-    change (List.range 1).all (checkBatch _) = true
-    simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-    repeat' apply And.intro
-    all_goals decide +kernel
-  · apply checkedRangeFromBatches
-    change (List.range 6).all (checkBatch _) = true
-    simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-    repeat' apply And.intro
-    all_goals decide +kernel
-  · apply checkedRangeFromBatches
-    change (List.range 23).all (checkBatch _) = true
-    simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-    repeat' apply And.intro
-    all_goals decide +kernel
-  · apply checkedRangeFromBatches
-    change (List.range 63).all (checkBatch _) = true
-    simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-    repeat' apply And.intro
-    all_goals decide +kernel
-  · apply checkedRangeFromBatches
-    change (List.range 126).all (checkBatch _) = true
-    simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-    repeat' apply And.intro
-    all_goals decide +kernel
+  · exact ((checkedBlocks (f := checkFastSupport33 0) 0 16 1 (by and_intros <;> first | exact True.intro | decide +kernel)).ofLt (by decide)) j hj
+  · exact ((checkedBlocks (f := checkFastSupport33 1) 0 16 6 (by and_intros <;> first | exact True.intro | decide +kernel)).ofLt (by decide)) j hj
+  · exact ((checkedBlocks (f := checkFastSupport33 2) 0 16 23 (by and_intros <;> first | exact True.intro | decide +kernel)).ofLt (by decide)) j hj
+  · exact ((checkedBlocks (f := checkFastSupport33 3) 0 16 63 (by and_intros <;> first | exact True.intro | decide +kernel)).ofLt (by decide)) j hj
+  · exact ((checkedBlocks (f := checkFastSupport33 4) 0 16 126 (by and_intros <;> first | exact True.intro | decide +kernel)).ofLt (by decide)) j hj
 
 set_option maxRecDepth 18000 in
 set_option maxHeartbeats 0 in
 private theorem solution_after_class_three_checks
-    (hW : ∀ i < 16 * n33Coefficients.length, checkWordCoefficients wordsN33 n33Coefficients i = true)
-    (hR : ∀ i < 16 * n33PairRows.length, checkPairRepRow (checkBoundedProduct n33Coefficients 40) n33PairRows i = true)
+    (hW : ∀ i < 16 * n33Coefficients.length, checkWordCode wordsN33 n33Coefficients i = true)
+    (hR : ∀ i < 16 * n33PairRows.length, checkPairRepRow (checkPackedProduct n33Coefficients) n33PairRows i = true)
     (hD : ∀ n ≤ 3, ∀ j < rank33 (n + 2), checkSquare33 n j = true) :
     type_of% @OMA.S_mo_288986.main := by
   refine solution_of_numeric_checks ?_ hW ?_ hR ?_ support33_checked ?_ ?_ ?_ hD
@@ -8331,95 +7542,62 @@ private theorem solution_after_class_three_checks
   all_goals
     intro n hn
     interval_cases n <;> exact checkedRange _ _ (by decide +kernel)
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 0 in
+private theorem wordChecks33 : CheckedInterval (checkWordCode wordsN33 n33Coefficients) 0 416 :=
+  checkedBlocks 0 16 26 (by and_intros <;> first | exact True.intro | decide +kernel)
+
+private def checkRepresentatives33 : ℕ → Bool :=
+  checkPairRepRow (checkPackedProduct n33Coefficients) n33PairRows
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 0 in
+private theorem pairChecks33 : CheckedInterval (checkRepresentatives33) 0 416 :=
+  checkedBlocks 0 16 26 (by and_intros <;> first | exact True.intro | decide +kernel)
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 0 in
+private theorem squareChecks0 : CheckedInterval (checkSquare33 0) 0 96 :=
+  checkedBlocks 0 16 6 (by and_intros <;> first | exact True.intro | decide +kernel)
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 0 in
+private theorem squareChecks1 : CheckedInterval (checkSquare33 1) 0 368 :=
+  checkedBlocks 0 16 23 (by and_intros <;> first | exact True.intro | decide +kernel)
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 0 in
+private theorem squareChecks2_first : CheckedInterval (checkSquare33 2) 0 16 :=
+  checkedBlocks 0 1 16 (by and_intros <;> first | exact True.intro | decide +kernel)
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 0 in
+private theorem squareChecks2_rest : CheckedInterval (checkSquare33 2) 16 1008 :=
+  checkedBlocks 16 16 62 (by and_intros <;> first | exact True.intro | decide +kernel)
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 0 in
+private theorem squareChecks3_first : CheckedInterval (checkSquare33 3) 0 128 :=
+  checkedBlocks 0 1 128 (by and_intros <;> first | exact True.intro | decide +kernel)
+
+set_option maxRecDepth 18000 in
+set_option maxHeartbeats 0 in
+private theorem squareChecks3_rest : CheckedInterval (checkSquare33 3) 128 2016 :=
+  checkedBlocks 128 16 118 (by and_intros <;> first | exact True.intro | decide +kernel)
+
+private theorem checkedSquare33 (n : ℕ) (hn : n ≤ 3) :
+    ∀ j < rank33 (n + 2), checkSquare33 n j = true := by
+  interval_cases n
+  · exact squareChecks0.ofLt (by decide)
+  · exact squareChecks1.ofLt (by decide)
+  · exact (squareChecks2_first.join squareChecks2_rest).ofLt (by decide)
+  · exact (squareChecks3_first.join squareChecks3_rest).ofLt (by decide)
+
 end OMA.Mo288986
 
 open OMA.Mo288986
 
 set_option maxRecDepth 18000 in
-set_option maxHeartbeats 0 in
-theorem OMA.solution : type_of% @OMA.S_mo_288986.main := by
-  refine solution_after_class_three_checks ?_ ?_ ?_
-  · apply checkedRangeFromBatches
-    change (List.range 26).all (checkBatch _) = true
-    simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-    repeat' apply And.intro
-    all_goals decide +kernel
-  · apply checkedRangeFromBatches
-    change (List.range 26).all (checkBatch _) = true
-    simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-    repeat' apply And.intro
-    all_goals decide +kernel
-  · intro n hn
-    interval_cases n
-    · apply checkedRangeFromBatches
-      change (List.range 6).all (checkBatch _) = true
-      simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-      repeat' apply And.intro
-      all_goals decide +kernel
-    · apply checkedRangeFromBatches
-      change (List.range 23).all (checkBatch _) = true
-      simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-      repeat' apply And.intro
-      all_goals decide +kernel
-    · apply checkedRangeFromBatches
-      change (List.range 63).all (checkBatch _) = true
-      simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-      repeat' apply And.intro
-      · unfold checkBatch
-        change (List.range 16).all (checkSquare33 2) = true
-        simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-          Bool.true_and, Bool.and_true, Bool.and_eq_true]
-        repeat' apply And.intro
-        all_goals decide +kernel
-      all_goals decide +kernel
-    · apply checkedRangeFromBatches
-      change (List.range 126).all (checkBatch _) = true
-      simp only [List.range_succ, List.range_zero, List.all_append, List.all_cons, List.all_nil,
-      Bool.true_and, Bool.and_true, Bool.and_eq_true]
-      repeat' apply And.intro
-      · unfold checkBatch
-        change ([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15] : List ℕ).all (checkSquare33 3) = true
-        simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
-        repeat' apply And.intro
-        all_goals decide +kernel
-      · unfold checkBatch
-        change ([16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31] : List ℕ).all (checkSquare33 3) = true
-        simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
-        repeat' apply And.intro
-        all_goals decide +kernel
-      · unfold checkBatch
-        change ([32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47] : List ℕ).all (checkSquare33 3) = true
-        simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
-        repeat' apply And.intro
-        all_goals decide +kernel
-      · unfold checkBatch
-        change ([48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63] : List ℕ).all (checkSquare33 3) = true
-        simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
-        repeat' apply And.intro
-        all_goals decide +kernel
-      · unfold checkBatch
-        change ([64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79] : List ℕ).all (checkSquare33 3) = true
-        simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
-        repeat' apply And.intro
-        all_goals decide +kernel
-      · unfold checkBatch
-        change ([80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95] : List ℕ).all (checkSquare33 3) = true
-        simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
-        repeat' apply And.intro
-        all_goals decide +kernel
-      · unfold checkBatch
-        change ([96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111] : List ℕ).all (checkSquare33 3) = true
-        simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
-        repeat' apply And.intro
-        all_goals decide +kernel
-      · unfold checkBatch
-        change ([112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127] : List ℕ).all (checkSquare33 3) = true
-        simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true]
-        repeat' apply And.intro
-        all_goals decide +kernel
-      all_goals decide +kernel
+theorem OMA.solution : type_of% @OMA.S_mo_288986.main :=
+  solution_after_class_three_checks (wordChecks33.ofLt (by decide))
+    (pairChecks33.ofLt (by decide)) checkedSquare33
