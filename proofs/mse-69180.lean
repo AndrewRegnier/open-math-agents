@@ -1840,37 +1840,19 @@ def pairB (e f : Fin 171) : Bool :=
 
 set_option maxRecDepth 16384 in
 set_option maxHeartbeats 6400000 in
-lemma pairB_all : ∀ e f : Fin 171, e ≠ f → pairB e f = true := by decide
+lemma pairB_all : ∀ e f : Fin 171, e < f → pairB e f = true := by decide +kernel
 
 set_option maxRecDepth 16384 in
 set_option maxHeartbeats 6400000 in
 lemma vosB_all : ∀ e : Fin 171, ∀ w : Fin 57,
     w.val ≠ (edgePts e).1 → w.val ≠ (edgePts e).2 →
-    vosB (ptQB (edgePts e).1) (ptQB (edgePts e).2) (ptQB w.val) = true := by decide
+    vosB (ptQB (edgePts e).1) (ptQB (edgePts e).2) (ptQB w.val) = true := by decide +kernel
 
-lemma clean_ptv : clean ptv := by
-  constructor
-  · intro u v huv w hw
-    by_contra hcon
-    push_neg at hcon
-    obtain ⟨hwu, hwv⟩ := hcon
-    have hvos := vosB_all (edgeIdx u v huv) (idxF w)
-      (fun hv => hwu (idxF_injective (Fin.ext (by simpa [edgePts_edgeIdx] using hv))))
-      (fun hv => hwv (idxF_injective (Fin.ext (by simpa [edgePts_edgeIdx] using hv))))
-    rw [edgePts_edgeIdx] at hvos
-    have hnot := vosB_spec hvos
-    simp only [ptv_castVecZ] at hw
-    exact hnot hw
-  · intro u v s t huv hst hne x hx1 hx2
-    have hef : edgeIdx u v huv ≠ edgeIdx s t hst := by
-      intro hh
-      apply hne
-      have hg : ((idxF u).val, (idxF v).val) = ((idxF s).val, (idxF t).val) := by
-        have h1 := congrArg edgePts hh
-        rwa [edgePts_edgeIdx, edgePts_edgeIdx] at h1
-      have hus : u = s := idxF_injective (Fin.ext (congrArg Prod.fst hg))
-      have hvt : v = t := idxF_injective (Fin.ext (congrArg Prod.snd hg))
-      rw [hus, hvt]
+-- Intersection is symmetric, so certify each unordered pair only once.
+lemma clean_ordered (u v s t : Vertex) (huv : edge u v) (hst : edge s t)
+    (hef : edgeIdx u v huv < edgeIdx s t hst) (x : Point)
+    (hx1 : x ∈ segment ℝ (ptv u) (ptv v)) (hx2 : x ∈ segment ℝ (ptv s) (ptv t)) :
+    ∃ w, (w = u ∨ w = v) ∧ (w = s ∨ w = t) ∧ x = ptv w := by
     have hpair := pairB_all (edgeIdx u v huv) (edgeIdx s t hst) hef
     by_cases h1 : u = s
     · subst h1
@@ -1955,6 +1937,34 @@ lemma clean_ptv : clean ptv := by
             exact (disjointB_spec hpair hne'
               (by simpa only [ptv_castVecZ] using hx1)
               (by simpa only [ptv_castVecZ] using hx2)).elim
+
+lemma clean_ptv : clean ptv := by
+  constructor
+  · intro u v huv w hw
+    by_contra hcon
+    push_neg at hcon
+    obtain ⟨hwu, hwv⟩ := hcon
+    have hvos := vosB_all (edgeIdx u v huv) (idxF w)
+      (fun hv => hwu (idxF_injective (Fin.ext (by simpa [edgePts_edgeIdx] using hv))))
+      (fun hv => hwv (idxF_injective (Fin.ext (by simpa [edgePts_edgeIdx] using hv))))
+    rw [edgePts_edgeIdx] at hvos
+    have hnot := vosB_spec hvos
+    simp only [ptv_castVecZ] at hw
+    exact hnot hw
+  · intro u v s t huv hst hne x hx1 hx2
+    have hef : edgeIdx u v huv ≠ edgeIdx s t hst := by
+      intro hh
+      apply hne
+      have hg : ((idxF u).val, (idxF v).val) = ((idxF s).val, (idxF t).val) := by
+        have h1 := congrArg edgePts hh
+        rwa [edgePts_edgeIdx, edgePts_edgeIdx] at h1
+      have hus : u = s := idxF_injective (Fin.ext (congrArg Prod.fst hg))
+      have hvt : v = t := idxF_injective (Fin.ext (congrArg Prod.snd hg))
+      rw [hus, hvt]
+    rcases lt_or_gt_of_ne hef with hlt | hgt
+    · exact clean_ordered u v s t huv hst hlt x hx1 hx2
+    · obtain ⟨w, hst', huv', hx⟩ := clean_ordered s t u v hst huv hgt x hx2 hx1
+      exact ⟨w, huv', hst', hx⟩
 
 theorem solution_proof : ∃ p : Vertex → Point, Function.Injective p ∧
     (∀ v, inLattice (p v)) ∧ (∀ u v, edge u v → allowed (p v - p u)) ∧ clean p :=
