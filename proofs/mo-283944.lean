@@ -1,5 +1,14 @@
 import OMAStatements.S_mo_283944
 
+-- SPDX-License-Identifier: Apache-2.0
+-- Credit: @Zamirk, assisted by OpenAI Codex (GPT-6).
+-- Adapted from @Moriae1337, with the single-residue construction in #261806.
+-- https://github.com/lefttosolve2/open-math-agents/blob/549593d990c668fdb8c97514b9b5221a9f43c7ea/proofs/mo-283944.lean
+-- Earlier Lean proofs by @Solfanbtc and @Carson1903. Statement by @max-otc.
+-- zhoraster's 2017 solution: https://math.stackexchange.com/a/2481429
+-- Use the two carry tests at the same exponent. Their small residues force
+-- a contradiction by strict separation, with no case split on a quotient.
+
 -- Kummer's criterion, in the contrapositive direction.
 private lemma noCarry {r A B : ℕ} (hr : r.Prime) (hle : B ≤ A)
     (hn : ¬r ∣ A.choose B) (k : ℕ) (hk : 0 < k) : B % r^k ≤ A % r^k := by
@@ -25,7 +34,6 @@ private lemma hit {r x s t : ℕ} (hr : r.Prime) (ho : Odd r) (hs : 0 < s)
   have hE := Nat.one_lt_pow ht.ne' hr.one_lt
   have hnx : ¬r ∣ x := fun h =>
     Nat.not_dvd_of_pos_of_lt Nat.one_pos hr.one_lt ((hx.dvd_iff dvd_rfl).mp h)
-  have hpos : 0 < x := Nat.pos_of_ne_zero (fun h => hnx (h.symm ▸ dvd_zero r))
   have hcop := hr.coprime_iff_not_dvd.mpr hnx
   -- Lifting the exponent gives the exact period r^u at each level s+u.
   have period (j : ℕ) (u : ℕ) :
@@ -63,15 +71,14 @@ private lemma hit {r x s t : ℕ} (hr : r.Prime) (ho : Odd r) (hs : 0 < s)
     simpa only [rem, eq, mul_one] using (Nat.mod_add_div (x^i.val % r^(s+t)) (r^s)).symm
   refine ⟨i.val, ?_, hval⟩
   intro h
-  have he := (period i.val 1).mpr (by simpa using h)
-  have hh : 1 ≡ x^i.val [MOD r^(s+1)] :=
-    (Nat.modEq_iff_dvd' (Nat.one_le_pow _ _ hpos)).mpr he
-  have hmod := (Nat.mod_modEq (x^i.val) (r^(s+t))).of_dvd
+  have bad := (period i.val 1).mpr (by simpa using h)
+  have ex := Nat.mod_le (x^i.val) (r^(s+t))
+  have m := (Nat.mod_modEq (x^i.val) (r^(s+t))).of_dvd
     (pow_dvd_pow r (by omega : s+1 ≤ s+t))
-  rw [hval] at hmod
-  have bad := Nat.le_of_dvd (show 0 < r^s by omega)
-    (Nat.left_modEq_add_iff.mp (hh.trans hmod.symm))
-  exact (pow_lt_pow_right₀ hr.one_lt (Nat.lt_succ_self s)).not_ge bad
+  rw [hval] at m
+  have e := (Nat.modEq_iff_dvd' (by omega : 1 ≤ x^i.val)).mpr bad
+  exact (pow_lt_pow_right₀ hr.one_lt (Nat.lt_succ_self s)).not_ge
+    (Nat.le_of_dvd (by omega) (Nat.left_modEq_add_iff.mp (e.trans m.symm)))
 
 -- Raising principal units to an exponent prime to r preserves their distance.
 private lemma separate {r i k a b : ℕ} (hr : r.Prime) (ho : Odd r) (hi : ¬r ∣ i)
@@ -86,61 +93,48 @@ private lemma separate {r i k a b : ℕ} (hr : r.Prime) (ho : Odd r) (hi : ¬r �
     (by omega)
 
 theorem OMA.solution : type_of% @OMA.S_mo_283944.main := by
-  intro p q r hr hrp hpq hq
+  intro p q r hr hp hq h
   by_contra! hn
+  let : Fact r.Prime := ⟨hr⟩
   have ho := hr.odd_of_ne_two (by omega)
   have ht : 0 < r-1 := by omega
   let x := p^(r-1)
   let y := q^(r-1)
-  have hx : x ≡ 1 [MOD r] := Nat.ModEq.pow_card_sub_one_eq_one hr
-    (hr.coprime_iff_not_dvd.mpr (Nat.not_dvd_of_pos_of_lt (by omega) hrp)).symm
-  have hy : y ≡ 1 [MOD r] := Nat.ModEq.pow_card_sub_one_eq_one hr
-    (hr.coprime_iff_not_dvd.mpr (Nat.not_dvd_of_pos_of_lt (by omega) (by omega))).symm
-  have hy1 : 1 < y := Nat.one_lt_pow ht.ne' hq
-  have hyx : y < x := Nat.pow_lt_pow_left hpq ht.ne'
+  have fermat (a : ℕ) (ha : 0 < a) (har : a < r) : a^(r-1) ≡ 1 [MOD r] :=
+    Nat.ModEq.pow_card_sub_one_eq_one hr
+      (hr.coprime_iff_not_dvd.mpr (Nat.not_dvd_of_pos_of_lt ha har)).symm
+  have hx : x ≡ 1 [MOD r] := fermat p (by omega) hp
+  have hy : y ≡ 1 [MOD r] := fermat q (by omega) (by omega)
+  have h1 : 1 < y := Nat.one_lt_pow ht.ne' h
+  have h2 : y < x := Nat.pow_lt_pow_left hq ht.ne'
   let s := padicValNat r (x-1)
   have hv : emultiplicity r (x-1) = s :=
     (padicValNat_eq_emultiplicity_of_ne_one hr.ne_one (by omega)).symm
-  have hs : 0 < s := by
-    have hd : r^1 ∣ x-1 := by simpa using hx.symm.dvd'
-    rw [pow_dvd_iff_le_emultiplicity, hv] at hd
-    exact_mod_cast hd
-  have hD := Nat.one_lt_pow hs.ne' hr.one_lt
-  have hd : x ≡ 1 [MOD r^s] := by
-    symm
-    rw [Nat.modEq_iff_dvd' (by omega), pow_dvd_iff_le_emultiplicity, hv]
-  have small (i k : ℕ) (hi : 0 < i) (hk : 0 < k) : y^i % r^k ≤ x^i % r^k := by
-    have h := hn ((r-1)*i) (Nat.mul_pos ht hi)
-    rw [pow_mul, pow_mul] at h
-    exact noCarry hr (Nat.pow_le_pow_left hyx.le _) h k hk
-  -- No carry at position s forces y ≡ 1 modulo the same prime power.
-  have hyd : y ≡ 1 [MOD r^s] := by
-    have he := small 1 s Nat.one_pos hs
-    rw [pow_one, pow_one, Nat.mod_eq_of_modEq hd hD] at he
-    have hz : y % r^s ≠ 0 := by
-      intro hz
-      have d := dvd_trans (dvd_pow_self r hs.ne') (Nat.dvd_of_mod_eq_zero hz)
-      exact Nat.not_dvd_of_pos_of_lt Nat.one_pos hr.one_lt ((hy.dvd_iff dvd_rfl).mp d)
-    rw [Nat.ModEq, Nat.mod_eq_of_lt hD]
-    exact le_antisymm he (Nat.pos_of_ne_zero hz)
-  -- Use a modulus larger than x so the three starting residues 1, y, x are distinct.
-  obtain ⟨i, hi, he⟩ := hit hr ho hs (show 0 < x by omega) hx hv hd
-  have hi0 : 0 < i := Nat.pos_of_ne_zero (fun h => hi (h.symm ▸ dvd_zero r))
+  have hs : 0 < s := one_le_padicValNat_of_dvd (by omega) hx.symm.dvd'
+  obtain ⟨i,hi,hit⟩ := hit hr ho hs (show 0 < x by omega) hx hv
+    ((Nat.modEq_iff_dvd' (by omega : 1 ≤ x)).mpr pow_padicValNat_dvd).symm
   have hm : x < r^(s+x) := lt_of_le_of_lt (by omega : x ≤ s+x) (Nat.lt_pow_self hr.one_lt)
-  have hle := small i (s+x) hi0 (by omega)
-  rw [he] at hle
-  have rem : y^i % r^(s+x) % r^s = 1 := by
-    rw [Nat.mod_mod_of_dvd _ (pow_dvd_pow r (by omega : s ≤ s+x))]
-    exact Nat.mod_eq_of_modEq (by simpa using hyd.pow i) hD
-  have div := Nat.mod_add_div (y^i % r^(s+x)) (r^s)
-  rw [rem] at div
-  -- The only possibilities for the residue of y^i are 1 and 1+r^s.
-  by_cases hz : y^i % r^(s+x) / r^s = 0
-  · apply separate hr ho hi hy (Nat.ModEq.refl 1) hy1 (hyx.trans hm)
-    rw [Nat.ModEq, one_pow, Nat.mod_eq_of_lt (by omega : 1 < r^(s+x))]
-    simpa [hz] using div.symm
-  · apply separate hr ho hi hx hy hyx hm
-    rw [Nat.ModEq, he]
-    have := Nat.mul_le_mul_left (r^s) (show 1 ≤ y^i % r^(s+x) / r^s from Nat.pos_of_ne_zero hz)
-    rw [mul_one] at this
+  have hpos : 0 < i := Nat.pos_of_ne_zero (fun e => hi (e.symm ▸ dvd_zero r))
+  have nh := hn _ (Nat.mul_pos ht hpos)
+  rw [pow_mul, pow_mul] at nh
+  have bound := noCarry hr (Nat.pow_le_pow_left h2.le i) nh
+  have low := bound s hs
+  have high := bound (s+x) (by omega)
+  have D := Nat.one_lt_pow hs.ne' hr.one_lt
+  have mod := Nat.mod_mod_of_dvd (x^i) (pow_dvd_pow r (by omega : s ≤ s+x))
+  rw [hit, Nat.add_mod_right, Nat.mod_eq_of_lt D] at mod
+  rw [← mod] at low
+  rw [hit] at high
+  have small := Nat.mod_mod_of_dvd (y^i) (pow_dvd_pow r (by omega : s ≤ s+x))
+  have ge : 1 ≤ y^i % r^s := Nat.pos_of_ne_zero fun eq =>
+    hr.not_dvd_one (((hy.pow i).trans (by rw [one_pow])).dvd_iff dvd_rfl |>.mp
+      ((dvd_pow_self _ hs.ne').trans (Nat.dvd_of_mod_eq_zero eq)))
+  have diff : y^i % r^(s+x) ≠ 1 + r^s :=
+    fun e => separate hr ho hi hx hy h2 hm (hit.trans e.symm)
+  have lt : y^i % r^(s+x) < r^s := by
+    by_contra! he
+    rw [Nat.mod_eq_sub_mod he, Nat.mod_eq_of_lt (by omega)] at small
     omega
+  rw [Nat.mod_eq_of_lt lt] at small
+  exact separate hr ho hi hy (Nat.ModEq.refl 1) h1 (h2.trans hm)
+    (by rw [Nat.ModEq, one_pow, Nat.mod_eq_of_lt (by omega : 1 < r^(s+x))]; omega)
