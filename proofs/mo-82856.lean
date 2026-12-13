@@ -9,5 +9,6 @@ private def centers : Finset (Fin 3 → Bool) :=
 
 theorem OMA.disproof : ¬ (type_of% @OMA.S_mo_82856.main) := by
   intro h
-  exact absurd (h 3 3 (by decide) (by decide) centers (by decide +kernel)
-    (by decide +kernel)) (by decide +kernel)
+  exact absurd (h 3 3 (by decide) (by decide) centers (by decide)
+    (by decide)) (by decide)
+
